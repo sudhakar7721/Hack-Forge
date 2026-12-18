@@ -64,6 +64,8 @@ Choose the matching role in the login page:
 | Admin | `admin` | `admin-5` |
 | Core Member | `core` | `core-12` |
 
+New users can select **Register** on the login page to create a student account with their name, email, phone number and password. The email address is used as the login username. Registration activates the account immediately; email or phone verification is not configured.
+
 The demo seed also includes zone admins, more core-member accounts, and student accounts. Demo passwords and the fixed OTP are for local testing only. Real SMS OTP, production authentication, and authorization protections must be integrated before deployment.
 
 ## SQLite-to-MySQL migration (optional)

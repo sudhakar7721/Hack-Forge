@@ -18,7 +18,7 @@ from passlib.context import CryptContext
 
 from .database import Base, engine, get_db, SessionLocal
 from .models import User, Student, Alumni, ZoneInformation, StudentFeedback, AlumniProject, AlumniAvailability
-from .schemas import LoginIn, StudentIn, AlumniIn
+from .schemas import LoginIn, RegisterIn, StudentIn, AlumniIn
 
 pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
@@ -270,10 +270,39 @@ def login(data: LoginIn, db: Session = Depends(get_db)):
     user = db.scalar(select(User).where(User.username == data.username, User.active.is_(True)))
     if not user or not safe_verify(data.password, user.password_hash):
         raise HTTPException(401, "Username or password is incorrect")
-    if user.role != data.role:
+    if data.role and user.role != data.role:
         raise HTTPException(403, "Choose the correct login type for this account")
     return {"id": user.id, "username": user.username, "role": user.role, "display_name": user.display_name,
             "phone": user.phone, "message": "Demo login successful"}
+
+
+@app.post("/api/auth/register", status_code=201)
+def register(data: RegisterIn, db: Session = Depends(get_db)):
+    if db.scalar(select(User).where(User.email == data.email)):
+        raise HTTPException(409, "An account with this email already exists")
+    if db.scalar(select(User).where(User.phone == data.phone)):
+        raise HTTPException(409, "An account with this phone number already exists")
+
+    user = User(
+        email=data.email,
+        display_name=data.full_name,
+        phone=data.phone,
+        password_hash=pwd.hash(data.password),
+        role="student",
+        active=True,
+    )
+    try:
+        db.add(user)
+        db.flush()
+        db.add(Student(user_id=user.id, full_name=data.full_name, email=data.email, phone=data.phone))
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "An account with this email or phone number already exists") from exc
+
+    db.refresh(user)
+    return {"id": user.id, "username": user.username, "role": user.role, "display_name": user.display_name,
+            "phone": user.phone, "message": "Student account created successfully"}
 
 
 @app.get("/api/auth/github/login")
@@ -372,13 +401,13 @@ async def github_callback(request: Request, code: str, state: str, db: Session =
 
 
 @app.get("/api/auth/github/session")
-def github_session(request: Request, db: Session = Depends(get_db)):
+def github_session(request: Request, db: Session = Depends(get_db)) -> dict | None:
     session = read_github_session(request.cookies.get("github_session"))
     if not session:
-        raise HTTPException(401, "Not signed in")
+        return None
     user = db.get(User, session["id"])
     if not user or not user.active or user.role != session["role"]:
-        raise HTTPException(401, "Not signed in")
+        return None
     return {"id": user.id, "username": user.username, "role": user.role,
             "display_name": user.display_name, "phone": user.phone,
             "message": "GitHub sign-in successful"}
