@@ -38,6 +38,14 @@ Start the API:
 python -m uvicorn app.main:app --reload
 ```
 
+If your terminal is at the repository root instead, run:
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --reload
+```
+
+The `app.main:app` target only resolves when the current directory is `backend`.
+
 The API documentation is at `http://127.0.0.1:8000/docs` and health check at `http://127.0.0.1:8000/api/health`.
 
 The app upgrades existing tables additively on startup. It does not intentionally drop tables or records. Back up your database before first startup against an existing database.

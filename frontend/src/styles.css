@@ -62,6 +62,14 @@
 .login-hero::before{opacity:.82;background-image:radial-gradient(circle,#f4d21f 0 2.2px,rgba(244,210,31,.32) 3px,transparent 11px),radial-gradient(circle,#f4d21f 0 1.8px,rgba(244,210,31,.24) 3px,transparent 9px),radial-gradient(circle,#fff4a8 0 2px,transparent 9px),radial-gradient(circle,#f4d21f 0 1.8px,transparent 9px),radial-gradient(circle,#fff4a8 0 1.7px,transparent 8px);background-size:22px 22px,18px 18px,18px 18px,16px 16px,16px 16px;background-position:12% 22%,38% 68%,69% 19%,82% 53%,24% 84%;animation:login-particles-drift 8s ease-in-out infinite alternate}
 .login-hero::after{opacity:.58;background-image:radial-gradient(circle,#fff4a8 0 1.8px,rgba(244,210,31,.26) 3px,transparent 10px),radial-gradient(circle,#f4d21f 0 2px,transparent 10px),radial-gradient(circle,#f4d21f 0 1.8px,transparent 9px),radial-gradient(circle,#fff4a8 0 1.7px,transparent 8px);background-size:20px 20px,20px 20px,16px 16px,15px 15px;background-position:27% 37%,56% 82%,76% 32%,91% 72%;animation:login-particles-drift 12s ease-in-out -4s infinite alternate-reverse}
 @keyframes login-particles-drift{from{transform:translate3d(-16px,12px,0)}to{transform:translate3d(24px,-34px,0)}}
+
+.login-shell{position:relative}
+.login-panel{position:relative;z-index:2}
+.login-hero .brand,.login-hero .hero-copy,.login-hero .hero-footer{z-index:2}
+.login-orb{position:absolute;z-index:1;top:52%;left:calc(25% + 10px);width:clamp(210px,24vw,300px);aspect-ratio:1;transform:translateY(-50%);opacity:.78;pointer-events:none}
+@media(max-width:760px){
+  .login-orb{top:22px;left:auto;right:18px;width:42px;transform:none}
+}
 @media(prefers-reduced-motion:reduce){.login-hero::before,.login-hero::after{animation:none;will-change:auto}}
 
 /* Maatram Foundation branding and student dashboard enhancements */
