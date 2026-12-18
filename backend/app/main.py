@@ -1,8 +1,16 @@
 from contextlib import asynccontextmanager
+import base64
+import hashlib
+import hmac
+import os
+import secrets
 from typing import Any
+from urllib.parse import urlencode
 
-from fastapi import FastAPI, Depends, HTTPException, Query
+import httpx
+from fastapi import FastAPI, Depends, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import select, func, text, inspect, Text
 from sqlalchemy.exc import IntegrityError
@@ -13,6 +21,33 @@ from .models import User, Student, Alumni, ZoneInformation, StudentFeedback, Alu
 from .schemas import LoginIn, StudentIn, AlumniIn
 
 pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+
+def github_session_secret() -> str:
+    return os.getenv("GITHUB_SESSION_SECRET") or os.getenv("GITHUB_CLIENT_SECRET") or "local-development-only-secret"
+
+
+def github_session_token(user: User) -> str:
+    payload = f"{user.id}.{user.role}.{user.display_name}".encode("utf-8")
+    encoded = base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
+    signature = hmac.new(github_session_secret().encode("utf-8"), encoded.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{encoded}.{signature}"
+
+
+def read_github_session(token: str | None) -> dict | None:
+    if not token or "." not in token:
+        return None
+    encoded, signature = token.rsplit(".", 1)
+    expected = hmac.new(github_session_secret().encode("utf-8"), encoded.encode("ascii"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(signature, expected):
+        return None
+    try:
+        padding = "=" * (-len(encoded) % 4)
+        raw = base64.urlsafe_b64decode(encoded + padding).decode("utf-8")
+        user_id, role, display_name = raw.split(".", 2)
+        return {"id": int(user_id), "role": role, "display_name": display_name}
+    except (ValueError, UnicodeDecodeError):
+        return None
 
 
 # Existing databases are upgraded additively: no table or record is dropped.
@@ -239,6 +274,121 @@ def login(data: LoginIn, db: Session = Depends(get_db)):
         raise HTTPException(403, "Choose the correct login type for this account")
     return {"id": user.id, "username": user.username, "role": user.role, "display_name": user.display_name,
             "phone": user.phone, "message": "Demo login successful"}
+
+
+@app.get("/api/auth/github/login")
+def github_login(role: str = "student"):
+    client_id = os.getenv("GITHUB_CLIENT_ID", "").strip()
+    if not client_id:
+        raise HTTPException(503, "GitHub sign-in is not configured")
+    if role not in {"student", "alumni", "admin", "core"}:
+        raise HTTPException(400, "Invalid account type")
+    state = secrets.token_urlsafe(32)
+    params = urlencode({
+        "client_id": client_id,
+        "redirect_uri": os.getenv("GITHUB_REDIRECT_URI", "http://localhost:8000/api/auth/github/callback"),
+        "scope": "read:user user:email",
+        "state": state,
+    })
+    response = RedirectResponse(f"https://github.com/login/oauth/authorize?{params}", status_code=302)
+    response.set_cookie("github_oauth_state", state, httponly=True, samesite="lax", max_age=600)
+    response.set_cookie("github_oauth_role", role, httponly=True, samesite="lax", max_age=600)
+    return response
+
+
+@app.get("/api/auth/github/callback")
+async def github_callback(request: Request, code: str, state: str, db: Session = Depends(get_db)):
+    expected_state = request.cookies.get("github_oauth_state")
+    if not expected_state or not hmac.compare_digest(state, expected_state):
+        raise HTTPException(400, "Invalid or expired GitHub sign-in state")
+
+    role = request.cookies.get("github_oauth_role", "student")
+    if role not in {"student", "alumni", "admin", "core"}:
+        raise HTTPException(400, "Invalid account type")
+
+    client_id = os.getenv("GITHUB_CLIENT_ID", "").strip()
+    client_secret = os.getenv("GITHUB_CLIENT_SECRET", "").strip()
+    if not client_id or not client_secret:
+        raise HTTPException(503, "GitHub sign-in is not configured")
+
+    async with httpx.AsyncClient(timeout=15) as client:
+        token_response = await client.post(
+            "https://github.com/login/oauth/access_token",
+            headers={"Accept": "application/json"},
+            data={
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "code": code,
+                "redirect_uri": os.getenv("GITHUB_REDIRECT_URI", "http://localhost:8000/api/auth/github/callback"),
+            },
+        )
+        token_response.raise_for_status()
+        token_data = token_response.json()
+        access_token = token_data.get("access_token")
+        if not access_token:
+            raise HTTPException(401, "GitHub did not return an access token")
+
+        headers = {"Authorization": f"Bearer {access_token}", "Accept": "application/json"}
+        profile_response = await client.get("https://api.github.com/user", headers=headers)
+        profile_response.raise_for_status()
+        profile = profile_response.json()
+
+        email = profile.get("email")
+        if not email:
+            emails_response = await client.get("https://api.github.com/user/emails", headers=headers)
+            emails_response.raise_for_status()
+            for item in emails_response.json():
+                if item.get("verified") and item.get("primary"):
+                    email = item.get("email")
+                    break
+            email = email or f"{profile['login']}@users.noreply.github.com"
+
+    email = str(email).strip().lower()
+    display_name = str(profile.get("name") or profile.get("login") or "GitHub User").strip()
+    user = db.scalar(select(User).where(User.email == email))
+    if user:
+        if user.role != role:
+            raise HTTPException(403, "Choose the correct login type for this GitHub account")
+        user.display_name = display_name
+        user.active = True
+    else:
+        user = User(
+            email=email,
+            password_hash=pwd.hash(secrets.token_urlsafe(32)),
+            role=role,
+            display_name=display_name,
+            active=True,
+        )
+        db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    frontend_url = os.getenv("GITHUB_FRONTEND_URL", "http://localhost:5173").rstrip("/")
+    response = RedirectResponse(frontend_url, status_code=302)
+    response.set_cookie("github_session", github_session_token(user), httponly=True, samesite="lax", max_age=60 * 60 * 8)
+    response.delete_cookie("github_oauth_state")
+    response.delete_cookie("github_oauth_role")
+    return response
+
+
+@app.get("/api/auth/github/session")
+def github_session(request: Request, db: Session = Depends(get_db)):
+    session = read_github_session(request.cookies.get("github_session"))
+    if not session:
+        raise HTTPException(401, "Not signed in")
+    user = db.get(User, session["id"])
+    if not user or not user.active or user.role != session["role"]:
+        raise HTTPException(401, "Not signed in")
+    return {"id": user.id, "username": user.username, "role": user.role,
+            "display_name": user.display_name, "phone": user.phone,
+            "message": "GitHub sign-in successful"}
+
+
+@app.post("/api/auth/github/logout")
+def github_logout():
+    response = RedirectResponse("/api/health", status_code=302)
+    response.delete_cookie("github_session")
+    return response
 
 
 @app.post("/api/auth/forgot-password")
