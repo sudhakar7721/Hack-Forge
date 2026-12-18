@@ -15,7 +15,7 @@ class User(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     display_name: Mapped[str] = mapped_column("full_name", String(160), default="", nullable=False)
     email: Mapped[str] = mapped_column(String(160), unique=True, index=True, nullable=False)
-    username = synonym("email")
+    username: Mapped[str] = mapped_column(String(100), unique=True, index=True, default="", nullable=False)
     phone: Mapped[str | None] = mapped_column(String(20), unique=True, nullable=True)
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
     password_hash = synonym("hashed_password")
@@ -190,3 +190,14 @@ class AlumniAvailability(Base):
     contact_phone: Mapped[str | None] = mapped_column(String(30), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class WorkbookRecord(Base):
+    __tablename__ = "workbook_records"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    source_sheet: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    external_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    zone: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    payload_json: Mapped[str] = mapped_column(LargeText, nullable=False)

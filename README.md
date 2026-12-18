@@ -38,9 +38,17 @@ Start the API:
 python -m uvicorn app.main:app --reload
 ```
 
+If your terminal is at the repository root instead, run:
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --reload
+```
+
+The `app.main:app` target only resolves when the current directory is `backend`.
+
 The API documentation is at `http://127.0.0.1:8000/docs` and health check at `http://127.0.0.1:8000/api/health`.
 
-The app upgrades existing tables additively on startup. It does not intentionally drop tables or records. Back up your database before first startup against an existing database.
+The app upgrades existing tables additively on startup and no longer creates demo accounts. Existing records remain until you explicitly import the replacement workbook.
 
 ## 3. Start the frontend
 
@@ -53,18 +61,32 @@ npm run dev
 
 Open `http://localhost:5173`.
 
-## Demo login
+## Import the student lifecycle workbook
 
-Choose the matching role in the login page:
+The importer reads the `Student Data`, `Alumni Data`, `Admin Data`, and `Core Team Data` tabs. It validates the expected 50 students, 20 alumni, 5 admins, and 2 core members before changing anything. Student login names come from the workbook's `Username` column; other roles use the email prefix. It assigns different departments to students at the same college and stores the complete source rows in `workbook_records`.
 
-| Role | Username | Password |
-|---|---|---|
-| Student | `student` | `student-50` |
-| Alumni | `alumni` | `alumni-100` |
-| Admin | `admin` | `admin-5` |
-| Core Member | `core` | `core-12` |
+Run these commands from the `backend` folder, using the database configured in `backend/.env`:
 
-The demo seed also includes zone admins, more core-member accounts, and student accounts. Demo passwords and the fixed OTP are for local testing only. Real SMS OTP, production authentication, and authorization protections must be integrated before deployment.
+```powershell
+python -m app.import_workbook "C:\Users\Hi\Downloads\Maatram Student Lifecycle.xlsx"
+python -m app.import_workbook "C:\Users\Hi\Downloads\Maatram Student Lifecycle.xlsx" --apply
+```
+
+The first command validates only. The second prompts for the exact phrase `REPLACE ALL`, then transactionally deletes existing records from every application table before importing the workbook. Passwords use the lowercase `name_role` format (for example, `arun_d_student`). A private `Maatram_Imported_Credentials.csv` is created beside the workbook. These are predictable temporary passwords; change them after first sign-in and keep the CSV secure.
+For unattended use after reviewing the validation output, add `--confirm-replace-all` to the `--apply` command.
+
+To update an already imported database without deleting other records, run:
+
+```powershell
+python -m app.update_imported_accounts
+python -m app.update_imported_accounts --apply
+```
+
+The first command reports the operation without changes. The second prompts for `UPDATE ACCOUNTS`, then updates every account—including later registrations—to username login and lowercase `name_role` passwords. Workbook student usernames come from the `Username` column; accounts without a workbook username use the email prefix. Every student profile receives a department, students at the same college get different departments, and the workbook results in at least 15 distinct departments. The script creates `C:\Users\Hi\Downloads\Maatram_Username_Credentials_Updated.csv`; keep it private and change these predictable defaults after first sign-in. Use `--confirm-update` for unattended use.
+
+New users can select **Register** on the login page to create a student account with their name, username, email, phone number and password. Registration activates the account immediately; email or phone verification is not configured.
+
+The fixed OTP is for local testing only. Real SMS OTP, production authentication, and authorization protections must be integrated before deployment.
 
 ## SQLite-to-MySQL migration (optional)
 
@@ -106,6 +128,6 @@ New API routes:
 - `GET/POST /api/alumni/availability`
 - `GET/POST /api/alumni/projects`
 
-The new `alumni_availability` and `alumni_projects` tables are created automatically at backend startup. Existing tables and records are not dropped. The new project and availability records are stored in the configured MySQL database.
+The `alumni_availability` and `alumni_projects` tables are created automatically at backend startup. Startup does not delete records; the explicit workbook replacement command clears these tables along with all other application tables.
 
 **Important deployment note:** This starter's existing API does not enforce per-record authorization. Before public/production deployment, add authenticated ownership checks, admin-only access controls, file storage controls and consent/privacy rules. The GPS feature requires browser location permission and HTTPS outside localhost.

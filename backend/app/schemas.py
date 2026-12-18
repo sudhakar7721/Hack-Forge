@@ -1,11 +1,48 @@
+import re
 from typing import Optional
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from .account_utils import normalize_username
 
 
 class LoginIn(BaseModel):
     username: str
     password: str
-    role: str
+    role: Optional[str] = None
+
+    @field_validator("username")
+    @classmethod
+    def normalize_login_username(cls, value: str) -> str:
+        return normalize_username(value)
+
+
+class RegisterIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    full_name: str = Field(min_length=1, max_length=160)
+    username: str = Field(min_length=3, max_length=100)
+    email: str = Field(min_length=3, max_length=160)
+    phone: str = Field(min_length=8, max_length=20)
+    password: str = Field(min_length=8, max_length=72)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value):
+            raise ValueError("Enter a valid email address")
+        return value.lower()
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, value: str) -> str:
+        return normalize_username(value)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_length(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("Password must not exceed 72 UTF-8 bytes")
+        return value
 
 
 class StudentIn(BaseModel):

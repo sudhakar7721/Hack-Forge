@@ -7,3 +7,5 @@ frontend/dist/
 .env
 
 backend/.env
+Maatram_Imported_Credentials*.csv
+Maatram_Username_Credentials*.csv
