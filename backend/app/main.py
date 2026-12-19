@@ -16,7 +16,8 @@ from sqlalchemy import select, func, text, inspect, Text
 from sqlalchemy.exc import IntegrityError
 from passlib.context import CryptContext
 
-from .database import Base, engine, get_db, SessionLocal
+from .account_utils import available_username
+from .database import Base, engine, get_db
 from .models import User, Student, Alumni, ZoneInformation, StudentFeedback, AlumniProject, AlumniAvailability
 from .schemas import LoginIn, RegisterIn, StudentIn, AlumniIn
 
@@ -98,6 +99,24 @@ def migrate_schema():
                 existing.add(column.name)
                 added_columns[table.name].add(column.name)
 
+        if "users" in table_names:
+            user_columns = {c["name"] for c in inspector.get_columns("users")}
+            if "username" in user_columns or "username" in added_columns.get("users", set()):
+                conn.execute(text("UPDATE users SET username=email WHERE username IS NULL OR username=''"))
+
+    inspector = inspect(engine)
+    if "users" in inspector.get_table_names():
+        username_indexes = {
+            index["name"] for index in inspector.get_indexes("users")
+            if index.get("unique") and [column.lower() for column in index.get("column_names", [])] == ["username"]
+        }
+        if not username_indexes:
+            index_sql = preparer.quote("ix_users_username")
+            users_sql = preparer.quote("users")
+            username_sql = preparer.quote("username")
+            with engine.begin() as conn:
+                conn.execute(text(f"CREATE UNIQUE INDEX {index_sql} ON {users_sql} ({username_sql})"))
+
     # Transfer values from the legacy column names into the current UI/API fields.
     inspector = inspect(engine)
     with engine.begin() as conn:
@@ -135,103 +154,10 @@ def safe_verify(password: str, hashed: str | None) -> bool:
         return False
 
 
-def credential_sets():
-    admins = [("admin", "admin-5", "System Admin", "9000000005", "")]
-    for zone in range(1, 5):
-        admins.append((f"admin{zone:02d}", f"MaatramAdm{zone:02d}!", f"Zone {zone} Admin", f"90000001{zone:02d}", f"Zone {zone}"))
-    cores = [("core", "core-12", "Core Team Member 01", "9000000012")]
-    for i in range(2, 11):
-        cores.append((f"core{i:02d}", f"MaatramCore{i:02d}!", f"Core Team Member {i:02d}", f"90000002{i:02d}"))
-    students = [("student", "student-50", "Demo Student", "9000000050", 1)]
-    for i in range(2, 41):
-        students.append((f"student{i:02d}", f"MaatramStu{i:02d}!", f"Student {i:02d}", f"9000001{i:03d}", i))
-    return admins, cores, students
-
-
-ADMINS, CORES, STUDENTS = credential_sets()
-
-
-def get_or_create_user(db, username, password, role, name, phone):
-    user = db.scalar(select(User).where(User.username == username))
-    if not user:
-        user = User(username=username, password_hash=pwd.hash(password), role=role,
-                    display_name=name, phone=phone, active=True)
-        db.add(user)
-        db.flush()
-    else:
-        user.role, user.display_name, user.phone, user.active = role, name, phone, True
-        if not safe_verify(password, user.password_hash):
-            user.password_hash = pwd.hash(password)
-    return user
-
-
-def seed():
-    db = SessionLocal()
-    try:
-        get_or_create_user(db, "alumni", "alumni-100", "alumni", "Demo Alumni", "9000000100")
-        for username, password, name, phone, _zone in ADMINS:
-            get_or_create_user(db, username, password, "admin", name, phone)
-        for username, password, name, phone in CORES:
-            get_or_create_user(db, username, password, "core", name, phone)
-        student_users = {}
-        for username, password, name, phone, number in STUDENTS:
-            student_users[number] = get_or_create_user(db, username, password, "student", name, phone)
-        db.flush()
-
-        for number in range(1, 41):
-            user = student_users[number]
-            student = db.scalar(select(Student).where(Student.user_id == user.id))
-            if student is None:
-                student = db.scalar(select(Student).where(Student.application_number == f"MTR-2026-{number:04d}"))
-                if student and student.user_id is None:
-                    student.user_id = user.id
-            zone = ((number - 1) // 10) + 1
-            zone_admin = next(a[2] for a in ADMINS if a[4] == f"Zone {zone}")
-            if student is None:
-                status = "Approved" if number % 3 else "Waiting List"
-                student = Student(
-                    user_id=user.id, full_name=user.display_name, age=18 + number % 4,
-                    dob=f"200{number % 6 + 2}-{(number % 12)+1:02d}-{(number % 27)+1:02d}",
-                    phone=user.phone, email=f"student{number:02d}@example.test",
-                    parent_name=f"Parent of {user.display_name}", address=f"Sample Street, Zone {zone}, Chennai, Tamil Nadu",
-                    blood_group=["A+", "B+", "O+", "AB+", "A-", "O-"][number % 6],
-                    previous_school=f"Zone {zone} Higher Secondary School",
-                    tenth_mark=float(400 + number % 90), tenth_percentage=round(75 + (number % 24) * .9, 1),
-                    twelfth_mark=float(430 + number % 120), twelfth_percentage=round(78 + (number % 21) * .9, 1),
-                    higher_secondary_group=["Computer Science", "Biology-Maths", "Commerce", "Arts"][number % 4],
-                    applied_domain="Arts & Science" if number % 2 else "Engineering",
-                    application_number=f"MTR-2026-{number:04d}", application_status=status, admission_status=status.lower().replace(" ", "_"),
-                    college="Demo Arts & Science College" if status == "Approved" else "",
-                    course="B.Sc. Computer Science" if status == "Approved" else "", academic_year="2026-27",
-                    residence_type="Day Scholar", mentor_name=f"Mentor Zone {zone}", anchor_name=f"Anchor Zone {zone}",
-                    zone_incharge=zone_admin, zone_name=f"Zone {zone}", zone=f"Zone {zone}",
-                    school_name=f"Zone {zone} Higher Secondary School",
-                    tenth_marks=float(400 + number % 90), twelfth_marks=float(430 + number % 120),
-                    domain="Arts & Science" if number % 2 else "Engineering",
-                    college_name="Demo Arts & Science College" if status == "Approved" else "",
-                    academic_performance=f"Sample semester CGPA: {7.2 + (number % 15) / 10:.1f}/10; status: Demo data",
-                    self_learning="Python basics; communication skills (sample)",
-                    academic_details=f"Sample semester CGPA: {7.2 + (number % 15) / 10:.1f}/10; status: Demo data",
-                    self_learning_details="Python basics; communication skills (sample)",
-                    activities="Orientation and peer learning (sample)",
-                    pv_volunteering=f"PV completed: {number % 4}; sample records",
-                    tv_volunteering=f"TV completed: {number % 3}; sample records",
-                    school_visits=f"School visits: {number % 5}; sample records",
-                    certificate_files="[]",
-                )
-                db.add(student)
-            elif student.user_id is None:
-                student.user_id = user.id
-        db.commit()
-    finally:
-        db.close()
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
     migrate_schema()
-    seed()
     yield
 
 
@@ -273,17 +199,20 @@ def login(data: LoginIn, db: Session = Depends(get_db)):
     if data.role and user.role != data.role:
         raise HTTPException(403, "Choose the correct login type for this account")
     return {"id": user.id, "username": user.username, "role": user.role, "display_name": user.display_name,
-            "phone": user.phone, "message": "Demo login successful"}
+            "phone": user.phone, "message": "Login successful"}
 
 
 @app.post("/api/auth/register", status_code=201)
 def register(data: RegisterIn, db: Session = Depends(get_db)):
     if db.scalar(select(User).where(User.email == data.email)):
         raise HTTPException(409, "An account with this email already exists")
+    if db.scalar(select(User).where(User.username == data.username)):
+        raise HTTPException(409, "That username is already taken")
     if db.scalar(select(User).where(User.phone == data.phone)):
         raise HTTPException(409, "An account with this phone number already exists")
 
     user = User(
+        username=data.username,
         email=data.email,
         display_name=data.full_name,
         phone=data.phone,
@@ -298,7 +227,7 @@ def register(data: RegisterIn, db: Session = Depends(get_db)):
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(409, "An account with this email or phone number already exists") from exc
+        raise HTTPException(409, "An account with this username, email, or phone number already exists") from exc
 
     db.refresh(user)
     return {"id": user.id, "username": user.username, "role": user.role, "display_name": user.display_name,
@@ -381,7 +310,9 @@ async def github_callback(request: Request, code: str, state: str, db: Session =
         user.display_name = display_name
         user.active = True
     else:
+        github_username = available_username(db, str(profile.get("login") or email.split("@", 1)[0]), User)
         user = User(
+            username=github_username,
             email=email,
             password_hash=pwd.hash(secrets.token_urlsafe(32)),
             role=role,
@@ -460,7 +391,9 @@ def dashboard(role: str, db: Session = Depends(get_db)):
     return {
         "role": role,
         "students": db.scalar(select(func.count(Student.id))) or 0,
-        "approved": db.scalar(select(func.count(Student.id)).where(Student.application_status == "Approved")) or 0,
+        "approved": db.scalar(
+            select(func.count(Student.id)).where(func.lower(Student.application_status).like("approved%"))
+        ) or 0,
         "waiting": db.scalar(select(func.count(Student.id)).where(Student.application_status == "Waiting List")) or 0,
         "alumni": db.scalar(select(func.count(Alumni.id))) or 0,
         "placed_alumni": db.scalar(select(func.count(Alumni.id)).where(Alumni.placed.is_(True))) or 0,
