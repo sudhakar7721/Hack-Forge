@@ -1,11 +1,38 @@
 backend/.venv/
 backend/__pycache__/
 backend/app/__pycache__/
+backend/tests/__pycache__/
 backend/maatram.db
+backend/maatram_test.db
+backend/backups/
 frontend/node_modules/
 frontend/dist/
-.env
 
+# Secrets & environment files
+.env
+.env.*
+!.env.example
 backend/.env
+backend/.env.*
+!backend/.env.example
+frontend/.env
+frontend/.env.*
+
+# Private keys, certificates, dumps & credentials
+*.pem
+*.key
+*.pfx
+*.p12
+*.sql
+*.sql.gz
+*.dump
+*.bak
 Maatram_Imported_Credentials*.csv
 Maatram_Username_Credentials*.csv
+Maatram_Login_Credentials*
+*credentials*.csv
+*Credentials*.csv
+
+# OS / editor noise
+.DS_Store
+Thumbs.db

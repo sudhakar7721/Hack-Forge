@@ -1,0 +1,34 @@
+-- MAATRAM Student Lifecycle Platform — Least-Privilege MySQL Setup Template
+-- Run as MySQL root/DBA during initial provisioning.
+-- NEVER run the FastAPI application as MySQL `root`.
+-- Replace placeholders with strong randomly generated passwords stored in your secrets manager.
+
+CREATE DATABASE IF NOT EXISTS `maatram_student_lifecycle`
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+
+-- 1. Application runtime user: DML only (no DROP, no ALTER, no FILE, no GRANT)
+CREATE USER IF NOT EXISTS 'maatram_app'@'127.0.0.1'
+  IDENTIFIED BY 'REPLACE_WITH_STRONG_APP_DB_PASSWORD';
+GRANT SELECT, INSERT, UPDATE, DELETE
+  ON `maatram_student_lifecycle`.*
+  TO 'maatram_app'@'127.0.0.1';
+
+-- 2. Separate migration/admin user (use ONLY during controlled schema deployments)
+CREATE USER IF NOT EXISTS 'maatram_migrator'@'127.0.0.1'
+  IDENTIFIED BY 'REPLACE_WITH_STRONG_MIGRATOR_PASSWORD';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES
+  ON `maatram_student_lifecycle`.*
+  TO 'maatram_migrator'@'127.0.0.1';
+
+-- 3. Separate read-only backup user (for encrypted mysqldump cron jobs)
+CREATE USER IF NOT EXISTS 'maatram_backup'@'127.0.0.1'
+  IDENTIFIED BY 'REPLACE_WITH_STRONG_BACKUP_PASSWORD';
+GRANT SELECT, SHOW VIEW, LOCK TABLES, TRIGGER, EVENT
+  ON `maatram_student_lifecycle`.*
+  TO 'maatram_backup'@'127.0.0.1';
+
+FLUSH PRIVILEGES;
+
+-- Note: Ensure my.cnf binds mysqld strictly to 127.0.0.1 (bind-address = 127.0.0.1)
+-- or an isolated private VPC subnet with TLS enabled (require_secure_transport = ON).

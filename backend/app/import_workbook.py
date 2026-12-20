@@ -265,6 +265,7 @@ def alumni_fields(record):
     company = text_value(row.get("Current Company"))
     role = text_value(row.get("Job Role"))
     return {
+        "user_id": record["user_id"],
         "full_name": record["name"],
         "placed": bool(company),
         "current_company": company,
@@ -408,7 +409,7 @@ def main(argv=None):
     for sheet, count in counts.items():
         print(f"  {sheet}: {count}")
     print(f"Private temporary-password CSV: {credentials_path}")
-    print("Passwords use the name_role format; change them after first sign-in and secure the CSV.")
+    print("Temporary passwords are cryptographically random; require users to change them after first sign-in and delete the CSV securely.")
     return 0
 
 
