@@ -18,7 +18,7 @@ from passlib.context import CryptContext
 
 from .account_utils import available_username
 from .database import Base, engine, get_db
-from .models import User, Student, Alumni, ZoneInformation, StudentFeedback, AlumniProject, AlumniAvailability
+from .models import User, Student, Alumni, ZoneInformation, StudentFeedback, AlumniProject, AlumniAvailability, AlumniCommunityPost, AlumniJobOpportunity, AlumniHelpRequest
 from .schemas import LoginIn, RegisterIn, StudentIn, AlumniIn
 
 pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -671,3 +671,58 @@ def create_alumni_availability(payload: dict, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(item)
     return {c.name: getattr(item, c.name) for c in item.__table__.columns}
+
+
+# Alumni Connect community features backed by MySQL tables.
+@app.get("/api/alumni/community/posts")
+def list_alumni_posts(db: Session = Depends(get_db)):
+    rows = db.scalars(select(AlumniCommunityPost).order_by(AlumniCommunityPost.created_at.desc()).limit(100)).all()
+    return [{c.name: getattr(row, c.name) for c in row.__table__.columns} for row in rows]
+
+
+@app.post("/api/alumni/community/posts", status_code=201)
+def create_alumni_post(payload: dict, db: Session = Depends(get_db)):
+    name = str(payload.get("alumni_name", "")).strip()
+    title = str(payload.get("title", "")).strip()
+    body = str(payload.get("body", "")).strip()
+    if not name or not title or not body:
+        raise HTTPException(400, "Name, title and post content are required")
+    item = AlumniCommunityPost(user_id=payload.get("user_id"), alumni_name=name,
+        category=str(payload.get("category") or "Small Win"), title=title, body=body,
+        image_url=payload.get("image_url") or None, visibility=str(payload.get("visibility") or "Alumni"))
+    db.add(item); db.commit(); db.refresh(item)
+    return {c.name: getattr(item, c.name) for c in item.__table__.columns}
+
+
+@app.get("/api/alumni/community/jobs")
+def list_alumni_jobs(db: Session = Depends(get_db)):
+    rows = db.scalars(select(AlumniJobOpportunity).order_by(AlumniJobOpportunity.created_at.desc()).limit(100)).all()
+    return [{c.name: getattr(row, c.name) for c in row.__table__.columns} for row in rows]
+
+
+@app.post("/api/alumni/community/jobs", status_code=201)
+def create_alumni_job(payload: dict, db: Session = Depends(get_db)):
+    required = ["posted_by", "company", "role", "location"]
+    if any(not str(payload.get(k, "")).strip() for k in required):
+        raise HTTPException(400, "Poster, company, role and location are required")
+    item = AlumniJobOpportunity(user_id=payload.get("user_id"), posted_by=str(payload["posted_by"]).strip(),
+        company=str(payload["company"]).strip(), role=str(payload["role"]).strip(),
+        location=str(payload["location"]).strip(), experience=str(payload.get("experience") or "Any"),
+        skills=payload.get("skills") or None, deadline=payload.get("deadline") or None,
+        apply_link=payload.get("apply_link") or None, referral=bool(payload.get("referral", False)))
+    db.add(item); db.commit(); db.refresh(item)
+    return {c.name: getattr(item, c.name) for c in item.__table__.columns}
+
+
+@app.post("/api/alumni/community/help", status_code=201)
+def create_alumni_help(payload: dict, db: Session = Depends(get_db)):
+    name = str(payload.get("alumni_name", "")).strip()
+    message = str(payload.get("message", "")).strip()
+    if not name or not message:
+        raise HTTPException(400, "Name and help request are required")
+    item = AlumniHelpRequest(user_id=payload.get("user_id"), alumni_name=name,
+        category=str(payload.get("category") or "Career Guidance"), message=message)
+    db.add(item); db.commit(); db.refresh(item)
+    return {"id": item.id, "status": item.status, "created_at": item.created_at}
+
+

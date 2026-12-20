@@ -121,6 +121,46 @@ class Alumni(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
 
 
+class AlumniCommunityPost(Base):
+    __tablename__ = "alumni_community_posts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    alumni_name: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    category: Mapped[str] = mapped_column(String(50), default="Small Win", nullable=False)
+    title: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    body: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    visibility: Mapped[str] = mapped_column(String(30), default="Alumni", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class AlumniJobOpportunity(Base):
+    __tablename__ = "alumni_job_opportunities"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    posted_by: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    company: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    role: Mapped[str] = mapped_column(String(180), default="", nullable=False)
+    location: Mapped[str] = mapped_column(String(180), default="", nullable=False)
+    experience: Mapped[str] = mapped_column(String(80), default="Any", nullable=False)
+    skills: Mapped[str | None] = mapped_column(Text, nullable=True)
+    deadline: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    apply_link: Mapped[str | None] = mapped_column(Text, nullable=True)
+    referral: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class AlumniHelpRequest(Base):
+    __tablename__ = "alumni_help_requests"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    alumni_name: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    category: Mapped[str] = mapped_column(String(80), default="Career Guidance", nullable=False)
+    message: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(30), default="Open", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
 class ZoneInformation(Base):
     __tablename__ = "zone_information"
 
