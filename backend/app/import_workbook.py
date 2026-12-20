@@ -265,6 +265,7 @@ def alumni_fields(record):
     company = text_value(row.get("Current Company"))
     role = text_value(row.get("Job Role"))
     return {
+        "user_id": record["user_id"],
         "full_name": record["name"],
         "placed": bool(company),
         "current_company": company,
