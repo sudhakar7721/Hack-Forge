@@ -217,6 +217,19 @@ class AuthSecurityHardeningTests(unittest.TestCase):
         locked = self.client.post("/api/auth/login", json={"username": "sec.user", "password": "OldPassword123!"})
         self.assertEqual(locked.status_code, 429)
 
+    def test_login_accepts_registered_email_with_password_verification(self):
+        # Wrong password rejected even with valid registered email
+        bad = self.client.post("/api/auth/login", json={"username": "SEC@M.ORG", "password": "WrongPassword!"})
+        self.assertEqual(bad.status_code, 401)
+        # Valid registered email + correct password succeeds and returns matching role
+        ok = self.client.post("/api/auth/login", json={"username": "SEC@M.ORG", "password": "OldPassword123!"})
+        self.assertEqual(ok.status_code, 200, ok.text)
+        self.assertEqual(ok.json()["username"], "sec.user")
+        self.assertEqual(ok.json()["role"], "student")
+        # Unknown email rejected
+        unk = self.client.post("/api/auth/login", json={"username": "nobody@m.org", "password": "OldPassword123!"})
+        self.assertEqual(unk.status_code, 401)
+
     def test_dashboard_auth_and_student_mass_assignment_protection(self):
         # Unauthenticated dashboard denied
         self.assertEqual(self.client.get("/api/dashboard/admin").status_code, 401)
@@ -364,6 +377,85 @@ class AuthSecurityHardeningTests(unittest.TestCase):
         self.db.refresh(n2)
         self.assertIsNotNone(n1.read_at)
         self.assertIsNone(n2.read_at)
+
+    def test_google_oauth_status_login_and_callback_verification(self):
+        from unittest.mock import AsyncMock, MagicMock
+
+        # Unconfigured returns configured=False and 503 on login
+        with patch.dict(os.environ, {"GOOGLE_CLIENT_ID": "", "GOOGLE_CLIENT_SECRET": ""}):
+            st = self.client.get("/api/auth/google/status")
+            self.assertEqual(st.status_code, 200)
+            self.assertFalse(st.json()["configured"])
+            lg = self.client.get("/api/auth/google/login", follow_redirects=False)
+            self.assertEqual(lg.status_code, 503)
+
+        # Configured redirects to Google OAuth with CSRF state cookie and optional login_hint
+        env = {
+            "GOOGLE_CLIENT_ID": "test-google-client-id",
+            "GOOGLE_CLIENT_SECRET": "test-google-client-secret",
+            "GOOGLE_REDIRECT_URI": "http://localhost:8000/api/auth/google/callback",
+            "GOOGLE_FRONTEND_URL": "http://localhost:5173",
+        }
+        with patch.dict(os.environ, env):
+            self.assertTrue(self.client.get("/api/auth/google/status").json()["configured"])
+            redir = self.client.get("/api/auth/google/login?login_hint=SEC@M.ORG", follow_redirects=False)
+            self.assertEqual(redir.status_code, 302)
+            self.assertIn("accounts.google.com/o/oauth2/v2/auth", redir.headers["location"])
+            self.assertIn("login_hint=sec%40m.org", redir.headers["location"])
+            state = redir.cookies.get("google_oauth_state")
+            self.assertTrue(state)
+
+            # Invalid CSRF state rejected
+            bad_state = self.client.get(
+                "/api/auth/google/callback?code=abc&state=wrong-state",
+                cookies={"google_oauth_state": state},
+                follow_redirects=False,
+            )
+            self.assertEqual(bad_state.status_code, 400)
+
+            def _mock_google_client(userinfo_payload):
+                mock_tok = MagicMock()
+                mock_tok.raise_for_status = MagicMock()
+                mock_tok.json.return_value = {"access_token": "fake-google-token"}
+                mock_info = MagicMock()
+                mock_info.raise_for_status = MagicMock()
+                mock_info.json.return_value = userinfo_payload
+                mock_client = AsyncMock()
+                mock_client.post.return_value = mock_tok
+                mock_client.get.return_value = mock_info
+                mock_client.__aenter__.return_value = mock_client
+                mock_client.__aexit__.return_value = False
+                return mock_client
+
+            # Unverified email rejected
+            with patch("app.main.httpx.AsyncClient", return_value=_mock_google_client({"email": "sec@m.org", "email_verified": False})):
+                r_unv = self.client.get(f"/api/auth/google/callback?code=abc&state={state}", cookies={"google_oauth_state": state}, follow_redirects=False)
+                self.assertEqual(r_unv.status_code, 302)
+                self.assertIn("auth_error=unverified", r_unv.headers["location"])
+
+            # Unregistered email rejected
+            with patch("app.main.httpx.AsyncClient", return_value=_mock_google_client({"email": "stranger@m.org", "email_verified": True})):
+                r_unk = self.client.get(f"/api/auth/google/callback?code=abc&state={state}", cookies={"google_oauth_state": state}, follow_redirects=False)
+                self.assertEqual(r_unk.status_code, 302)
+                self.assertIn("auth_error=unregistered", r_unk.headers["location"])
+
+            # Verified registered student email opens student workspace with tracked revokable token
+            with patch("app.main.httpx.AsyncClient", return_value=_mock_google_client({"email": "SEC@M.ORG", "email_verified": True})):
+                r_ok = self.client.get(f"/api/auth/google/callback?code=abc&state={state}", cookies={"google_oauth_state": state}, follow_redirects=False)
+                self.assertEqual(r_ok.status_code, 302)
+                self.assertEqual(r_ok.headers["location"], "http://localhost:5173")
+                gs_cookie = r_ok.cookies.get("google_session")
+                self.assertTrue(gs_cookie)
+
+            sess_res = self.client.get("/api/auth/google/session", cookies={"google_session": gs_cookie})
+            self.assertEqual(sess_res.status_code, 200)
+            body = sess_res.json()
+            self.assertEqual(body["role"], "student")
+            self.assertEqual(body["username"], "sec.user")
+            tok_h = {"Authorization": f"Bearer {body['access_token']}"}
+            self.assertEqual(self.client.get("/api/auth/session", headers=tok_h).status_code, 200)
+            self.assertEqual(self.client.post("/api/auth/logout", headers=tok_h).status_code, 200)
+            self.assertEqual(self.client.get("/api/auth/session", headers=tok_h).status_code, 401)
 
 
 if __name__ == "__main__":

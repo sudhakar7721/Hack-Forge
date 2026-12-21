@@ -23,8 +23,12 @@ elif not DATABASE_URL:
 engine_kwargs = {"pool_pre_ping": True, "pool_recycle": 3600}
 if DATABASE_URL.startswith("sqlite"):
     engine_kwargs["connect_args"] = {"check_same_thread": False}
-elif os.getenv("DB_SSL_CA", "").strip():
-    engine_kwargs["connect_args"] = {"ssl": {"ca": os.getenv("DB_SSL_CA").strip()}}
+else:
+    engine_kwargs.update({"pool_size": 10, "max_overflow": 20, "pool_timeout": 10})
+    connect_args: dict = {"connect_timeout": 5}
+    if os.getenv("DB_SSL_CA", "").strip():
+        connect_args["ssl"] = {"ca": os.getenv("DB_SSL_CA").strip()}
+    engine_kwargs["connect_args"] = connect_args
 
 engine = create_engine(DATABASE_URL, **engine_kwargs)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)

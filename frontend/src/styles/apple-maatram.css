@@ -2682,12 +2682,28 @@ table tbody tr:hover td {
   box-shadow: 0 6px 16px -6px rgb(23 23 23 / 12%);
 }
 
-.login-github-icon {
+.login-github-icon,
+.login-google-icon {
+  flex: none;
   transition: transform 200ms var(--spring-ease);
 }
 
-.login-github-btn:hover .login-github-icon {
-  transform: translateY(-1px) rotate(-6deg);
+.login-github-btn:hover .login-github-icon,
+.login-google-btn:hover .login-google-icon {
+  transform: translateY(-1px) scale(1.06);
+}
+
+.login-google-note {
+  font-size: 12.5px;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.login-google-note code {
+  font-size: 11.5px;
+  background: rgb(23 23 23 / 7%);
+  padding: 1px 5px;
+  border-radius: 5px;
 }
 
 .login-alert-premium {

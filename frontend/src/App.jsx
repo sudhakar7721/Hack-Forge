@@ -7,7 +7,7 @@ import LoginPage from './pages/LoginPage';
 import WorkspacePage from './pages/WorkspacePage';
 
 function App(){
- const [user,setUser]=useState(null),[username,setUsername]=useState(''),[password,setPassword]=useState(''),[showForgot,setShowForgot]=useState(false),[showRegister,setShowRegister]=useState(false),[registerForm,setRegisterForm]=useState({full_name:'',username:'',email:'',phone:'',password:'',confirm_password:''}),[phone,setPhone]=useState(''),[otp,setOtp]=useState(''),[newPassword,setNewPassword]=useState(''),[forgotUser,setForgotUser]=useState(''),[otpReady,setOtpReady]=useState(false);
+ const [user,setUser]=useState(null),[username,setUsername]=useState(''),[password,setPassword]=useState(''),[showForgot,setShowForgot]=useState(false),[showRegister,setShowRegister]=useState(false),[showGoogle,setShowGoogle]=useState(false),[googleEmail,setGoogleEmail]=useState(''),[googlePassword,setGooglePassword]=useState(''),[googleConfigured,setGoogleConfigured]=useState(null),[registerForm,setRegisterForm]=useState({full_name:'',username:'',email:'',phone:'',password:'',confirm_password:''}),[phone,setPhone]=useState(''),[otp,setOtp]=useState(''),[newPassword,setNewPassword]=useState(''),[forgotUser,setForgotUser]=useState(''),[otpReady,setOtpReady]=useState(false);
  const [page,setPage]=useState('Dashboard'),[students,setStudents]=useState([]),[alumni,setAlumni]=useState([]),[stats,setStats]=useState({}),[notifications,setNotifications]=useState([]),[showAlumniWelcome,setShowAlumniWelcome]=useState(false),[query,setQuery]=useState(''),[selected,setSelected]=useState(null),[form,setForm]=useState(emptyStudent),[modal,setModal]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState(''),[mobileNav,setMobileNav]=useState(false),[volunteerType,setVolunteerType]=useState('');
  const [alumniProjects,setAlumniProjects]=useState([]),[alumniAvailability,setAlumniAvailability]=useState([]),[projectForm,setProjectForm]=useState({project_type:'Palm Tree Plantation',title:'',activity_date:'',activity_time:'',place:'',latitude:'',longitude:'',details:'',participant_count:'',photo_data:'',photo_name:''}),[availabilityForm,setAvailabilityForm]=useState({skill_area:'',available_for:'',availability_status:'Available',available_from:'',contact_email:'',contact_phone:'',notes:''});
  const [infos,setInfos]=useState([]),[feedback,setFeedback]=useState([]),[infoForm,setInfoForm]=useState({zone_name:'',sender_role:'Zone Incharge',title:'',message:'',link:'',attachment_name:'',attachment_data:''}),[feedbackText,setFeedbackText]=useState(''),[assignId,setAssignId]=useState(''),[assignForm,setAssignForm]=useState({zone_name:'',zone_incharge:'',college:'',department:'',anchor_name:'',mentor_name:'',spoc_name:''}),[subjectForm,setSubjectForm]=useState({semester:'',subject_name:'',marks:''}),[zoneFilter,setZoneFilter]=useState('');
@@ -16,6 +16,20 @@ function App(){
  useEffect(()=>{
    let active=true;
    async function restoreSession(){
+     const params=new URLSearchParams(window.location.search);
+     const authErr=params.get('auth_error');
+     if(authErr){
+       const messages={
+         unregistered:'This Google email is not registered with MAATRAM. Sign in with your username and password or contact an administrator.',
+         unverified:'Your Google email must be verified before signing in.',
+         inactive:'This account is deactivated. Contact an administrator.',
+         cancelled:'Google sign-in was cancelled.',
+       };
+       if(active)setError(messages[authErr]||'Unable to complete Google sign-in.');
+       params.delete('auth_error');
+       const clean=window.location.pathname+(params.toString()?'?'+params.toString():'');
+       window.history.replaceState({},'',clean);
+     }
      if(window.localStorage.getItem('maatram_access_token')){
        try{
          const current=await api('/auth/session');
@@ -23,19 +37,56 @@ function App(){
          return;
        }catch{window.localStorage.removeItem('maatram_access_token')}
      }
-     try{
-       const response=await fetch(API+'/auth/github/session',{credentials:'include'});
-       const account=response.ok?await response.json():null;
-       if(active&&account){if(account.access_token)window.localStorage.setItem('maatram_access_token',account.access_token);setUser(account);setPage('Dashboard')}
-     }catch{}
+     for(const endpoint of ['/auth/google/session','/auth/github/session']){
+       try{
+         const response=await fetch(API+endpoint,{credentials:'include'});
+         const account=response.ok?await response.json():null;
+         if(active&&account){if(account.access_token)window.localStorage.setItem('maatram_access_token',account.access_token);setUser(account);setPage('Dashboard');return}
+       }catch{}
+     }
    }
    restoreSession();
    return ()=>{active=false};
  },[]);
- const menu= user?.role==='student'?['Dashboard','Mentorship','My Lifecycle','Smart Directory','My Details','Course Completion','Academics','Volunteering','Informations','Notifications','Feedback']:user?.role==='alumni'?['Dashboard','Mentorship','My Lifecycle','Smart Directory','Zone Dashboard','Alumni Connect','Alumni Community','Special Teams','My Alumni Profile','Alumni Onboarding','Alumni Association Membership','Student Directory','Career Profile','Alumni Association','Alumni Projects','Volunteering','Informations','Notifications','Feedback','Assign Students']:user?.role==='admin'?['Dashboard','System Control Center','Unified Lifecycle','Smart Directory','Mentorship Management','Zone Dashboard','Students','Student Directory','Alumni','Alumni Career Profiles','Alumni Conversions','Alumni Association Management','Alumni Memberships','Alumni Volunteering','Career Growth Management','Community Moderation','Special Teams Management','Applications & Admissions','Reports','Informations','Feedback','Assign Students']:['Dashboard','Unified Lifecycle','Smart Directory','Mentorship Management','Zone Dashboard','Students','Alumni','Alumni Volunteering','Career Growth Management','Community Moderation','Special Teams Management','Volunteering','Activities','Event Log','Informations','Feedback'];
+ const menu= user?.role==='student'?['Dashboard','Mentorship','My Lifecycle','Smart Directory','My Details','Course Completion','Academics','Volunteering','Informations','Notifications','Feedback']:user?.role==='alumni'?['Dashboard','Mentorship','My Lifecycle','Smart Directory','Zone Dashboard','Alumni Connect','Alumni Community','Special Teams','My Alumni Profile','Alumni Onboarding','Alumni Association Membership','Student Directory','Career Profile','Alumni Association','Alumni Projects','Volunteering','Informations','Notifications','Feedback','Assign Students']:user?.role==='admin'?['Dashboard','System Control Center','Unified Lifecycle','Smart Directory','Mentorship Management','Zone Dashboard','College Zone Allocation','Students','Student Directory','Alumni','Alumni Career Profiles','Alumni Conversions','Alumni Association Management','Alumni Memberships','Alumni Volunteering','Career Growth Management','Community Moderation','Special Teams Management','Applications & Admissions','Reports','Informations','Feedback','Assign Students']:['Dashboard','Unified Lifecycle','Smart Directory','Mentorship Management','Zone Dashboard','Students','Alumni','Alumni Volunteering','Career Growth Management','Community Moderation','Special Teams Management','Volunteering','Activities','Event Log','Informations','Feedback'];
  async function saveStudentField(field,value){if(!myStudent)return;try{const payload={...emptyStudent,...myStudent,[field]:value};for(const k of ['age','tenth_mark','tenth_percentage','twelfth_mark','twelfth_percentage'])payload[k]=payload[k]===''||payload[k]==null?null:Number(payload[k]);await api('/students/'+myStudent.id,{method:'PUT',body:JSON.stringify(payload)});setMessage('Profile updated');await load()}catch(err){setError(err.message)}}
  async function signIn(e){e.preventDefault();setError('');setBusy(true);try{const u=await api('/auth/login',{method:'POST',body:JSON.stringify({username,password})});setPassword('');setUser(u);setPage('Dashboard');setMessage('Welcome back, '+u.display_name)}catch(e){setError(e.message)}finally{setBusy(false)}}
  async function register(e){e.preventDefault();setError('');if(registerForm.password!==registerForm.confirm_password){setError('Passwords do not match.');return}setBusy(true);try{const u=await api('/auth/register',{method:'POST',body:JSON.stringify({full_name:registerForm.full_name,username:registerForm.username,email:registerForm.email,phone:registerForm.phone,password:registerForm.password})});setUser(u);setPage('Dashboard');setShowRegister(false);setRegisterForm({full_name:'',username:'',email:'',phone:'',password:'',confirm_password:''});setMessage('Account created successfully. Welcome, '+u.display_name)}catch(e){setError(e.message)}finally{setBusy(false)}}
+ async function signInWithEmailPassword(e){
+   e.preventDefault();
+   setError('');
+   setMessage('');
+   setBusy(true);
+   try{
+     const u=await api('/auth/login',{method:'POST',body:JSON.stringify({username:googleEmail.trim().toLowerCase(),password:googlePassword})});
+     setGooglePassword('');
+     setShowGoogle(false);
+     setUser(u);
+     setPage('Dashboard');
+     setMessage('Welcome back, '+u.display_name);
+   }catch(err){
+     setError(err.message);
+   }finally{
+     setBusy(false);
+   }
+ }
+ async function signInWithGoogle(emailHint=''){
+   setError('');
+   setMessage('');
+   try{
+     const status=await api('/auth/google/status');
+     setGoogleConfigured(Boolean(status?.configured));
+     if(status?.configured){
+       const q=emailHint.trim()?'?login_hint='+encodeURIComponent(emailHint.trim().toLowerCase()):'';
+       window.location.assign(API+'/auth/google/login'+q);
+       return;
+     }
+   }catch(e){
+     setGoogleConfigured(false);
+   }
+   if(emailHint.trim())setGoogleEmail(emailHint.trim());
+   setShowGoogle(true);
+ }
  function signInWithGithub(){window.location.assign(API+'/auth/github/login')}
  async function signOut(){const tok=window.localStorage.getItem('maatram_access_token');try{await fetch(API+'/auth/logout',{method:'POST',credentials:'include',headers:tok?{Authorization:'Bearer '+tok}:{}})}catch{}window.localStorage.removeItem('maatram_access_token');setPassword('');setOtp('');setNewPassword('');setUser(null);setNotifications([]);setShowAlumniWelcome(false);setMessage('');setError('');setPage('Dashboard')}
  async function markNotificationRead(id){try{await api('/notifications/'+id+'/read',{method:'POST'});setNotifications(items=>items.map(item=>item.id===id?{...item,read_at:new Date().toISOString()}:item))}catch(e){setError(e.message)}}
@@ -61,6 +112,13 @@ function App(){
   setShowForgot,
   showRegister,
   setShowRegister,
+  showGoogle,
+  setShowGoogle,
+  googleEmail,
+  setGoogleEmail,
+  googlePassword,
+  setGooglePassword,
+  googleConfigured,
   registerForm,
   setRegisterForm,
   phone,
@@ -134,6 +192,8 @@ function App(){
   saveStudentField,
   signIn,
   register,
+  signInWithEmailPassword,
+  signInWithGoogle,
   signInWithGithub,
   signOut,
   sendOtp,
