@@ -227,7 +227,7 @@ def main(argv=None):
         print(f"Updated {count} {role} accounts.")
     print(f"Student departments are unique within each college: {department_count} updated.")
     print(f"Private credentials CSV: {args.credentials_output}")
-    print("Default passwords use lowercase_name_role; change them after first sign-in and secure the CSV.")
+    print("Temporary passwords are cryptographically random; require users to change them after first sign-in and delete the CSV securely.")
     return 0
 
 

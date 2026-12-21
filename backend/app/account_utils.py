@@ -2,6 +2,8 @@ import re
 
 from sqlalchemy import select
 
+from .security import generate_temporary_password
+
 
 def normalize_username(value: str) -> str:
     username = value.strip().lower()
@@ -11,14 +13,12 @@ def normalize_username(value: str) -> str:
 
 
 def default_password(display_name: str, role: str) -> str:
-    name = re.sub(r"[^a-z0-9]+", "_", display_name.lower()).strip("_")
-    role_name = re.sub(r"[^a-z0-9]+", "_", role.lower()).strip("_")
+    """Generate a cryptographically random temporary password instead of predictable name_role defaults."""
+    name = re.sub(r"[^a-z0-9]+", "_", (display_name or "").lower()).strip("_")
+    role_name = re.sub(r"[^a-z0-9]+", "_", (role or "").lower()).strip("_")
     if not name or not role_name:
-        raise ValueError("A display name and role are required to create the default password.")
-    password = f"{name}_{role_name}"
-    if len(password.encode("utf-8")) > 72:
-        raise ValueError("The name_role default password exceeds the 72-byte password limit.")
-    return password
+        raise ValueError("A display name and role are required to create a temporary password.")
+    return generate_temporary_password(18)
 
 
 def available_username(db, preferred: str, user_model) -> str:

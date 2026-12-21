@@ -912,3 +912,589 @@ class WorkbookRecord(Base):
     external_id: Mapped[str] = mapped_column(String(80), nullable=False)
     zone: Mapped[str | None] = mapped_column(String(100), nullable=True)
     payload_json: Mapped[str] = mapped_column(LargeText, nullable=False)
+
+
+# --- Merged from mentorship_models.py ---
+from datetime import date, datetime
+
+from sqlalchemy import (
+    Boolean,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    JSON,
+    LargeBinary,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.dialects.mysql import LONGBLOB
+from sqlalchemy.orm import Mapped, mapped_column
+
+
+
+class AlumniMentorProfile(Base):
+    __tablename__ = "alumni_mentor_profiles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    alumni_id: Mapped[int] = mapped_column(ForeignKey("alumni.id"), unique=True, nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True, nullable=False, index=True)
+    professional_domain: Mapped[str] = mapped_column(String(150), default="", nullable=False, index=True)
+    current_company: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    current_designation: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    years_experience: Mapped[float | None] = mapped_column(Float, nullable=True)
+    technical_skills: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    mentorship_expertise: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    preferred_student_domains: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    max_students: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+    available_days: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    available_time_slots: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    mentorship_mode: Mapped[str] = mapped_column(String(20), default="Online", nullable=False)
+    preferred_contact_method: Mapped[str] = mapped_column(String(30), default="In-app", nullable=False)
+    location: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    motivation: Mapped[str | None] = mapped_column(Text, nullable=True)
+    mentor_status: Mapped[str] = mapped_column(String(40), default="Available", nullable=False, index=True)
+    approval_status: Mapped[str] = mapped_column(String(20), default="Pending", nullable=False, index=True)
+    approval_note: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class MentorshipAssignment(Base):
+    __tablename__ = "mentorship_assignments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), nullable=False, index=True)
+    student_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    mentor_profile_id: Mapped[int] = mapped_column(ForeignKey("alumni_mentor_profiles.id"), nullable=False, index=True)
+    mentor_alumni_id: Mapped[int] = mapped_column(ForeignKey("alumni.id"), nullable=False, index=True)
+    mentor_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    assigned_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    status: Mapped[str] = mapped_column(String(30), default="Pending Confirmation", nullable=False, index=True)
+    match_score: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    match_reasons: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    assignment_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    mentor_response_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class MentorshipAssignmentHistory(Base):
+    __tablename__ = "mentorship_assignment_history"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    assignment_id: Mapped[int | None] = mapped_column(ForeignKey("mentorship_assignments.id"), nullable=True, index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), nullable=False, index=True)
+    previous_mentor_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    new_mentor_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    action: Mapped[str] = mapped_column(String(50), nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class MentorshipReassignmentRequest(Base):
+    __tablename__ = "mentorship_reassignment_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    assignment_id: Mapped[int] = mapped_column(ForeignKey("mentorship_assignments.id"), nullable=False, index=True)
+    requested_by_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    requested_by_role: Mapped[str] = mapped_column(String(20), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="Pending", nullable=False, index=True)
+    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class StudentLearningPlan(Base):
+    __tablename__ = "student_learning_plans"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    assignment_id: Mapped[int | None] = mapped_column(ForeignKey("mentorship_assignments.id"), nullable=True, index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), nullable=False, index=True)
+    student_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    mentor_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(180), nullable=False)
+    objective: Mapped[str] = mapped_column(Text, nullable=False)
+    skill_domain: Mapped[str] = mapped_column(String(150), default="", nullable=False)
+    recommended_technologies: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    learning_resources: Mapped[list[dict]] = mapped_column(JSON, default=list, nullable=False)
+    target_completion_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    progress_percent: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    mentor_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    student_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(30), default="Active", nullable=False, index=True)
+    verified_completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class LearningPlanMilestone(Base):
+    __tablename__ = "learning_plan_milestones"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("student_learning_plans.id"), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(180), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    task_type: Mapped[str] = mapped_column(String(20), default="Milestone", nullable=False)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="Pending", nullable=False, index=True)
+    student_submission: Mapped[str | None] = mapped_column(Text, nullable=True)
+    mentor_feedback: Mapped[str | None] = mapped_column(Text, nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class MentorshipSession(Base):
+    __tablename__ = "mentorship_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    assignment_id: Mapped[int | None] = mapped_column(ForeignKey("mentorship_assignments.id"), nullable=True, index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), nullable=False, index=True)
+    student_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    mentor_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(180), nullable=False)
+    session_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    start_time: Mapped[str] = mapped_column(String(5), nullable=False)
+    end_time: Mapped[str] = mapped_column(String(5), nullable=False)
+    session_mode: Mapped[str] = mapped_column(String(20), default="Online", nullable=False)
+    meeting_location_or_link: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    discussion_topics: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="Requested", nullable=False, index=True)
+    proposed_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    proposed_start_time: Mapped[str | None] = mapped_column(String(5), nullable=True)
+    proposed_end_time: Mapped[str | None] = mapped_column(String(5), nullable=True)
+    session_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    follow_up_actions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    requested_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    escalated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    escalation_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class StudentHelpRequest(Base):
+    __tablename__ = "student_help_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), nullable=False, index=True)
+    student_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    assigned_mentor_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    category: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    preferred_support_mode: Mapped[str] = mapped_column(String(20), default="Online", nullable=False)
+    urgency_level: Mapped[str] = mapped_column(String(20), default="Medium", nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(30), default="Submitted", nullable=False, index=True)
+    escalated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    resolution_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    student_feedback: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class StudentHelpRequestAttachment(Base):
+    __tablename__ = "student_help_request_attachments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    help_request_id: Mapped[int] = mapped_column(ForeignKey("student_help_requests.id"), nullable=False, index=True)
+    file_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    file_data: Mapped[bytes] = mapped_column(LargeBinary().with_variant(LONGBLOB(), "mysql"), nullable=False)
+    uploaded_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class MentorshipDiscussionThread(Base):
+    __tablename__ = "mentorship_discussion_threads"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    assignment_id: Mapped[int | None] = mapped_column(ForeignKey("mentorship_assignments.id"), nullable=True, index=True)
+    help_request_id: Mapped[int | None] = mapped_column(ForeignKey("student_help_requests.id"), nullable=True, index=True)
+    student_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    mentor_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    subject: Mapped[str] = mapped_column(String(200), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class MentorshipMessage(Base):
+    __tablename__ = "mentorship_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    thread_id: Mapped[int] = mapped_column(ForeignKey("mentorship_discussion_threads.id"), nullable=False, index=True)
+    sender_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    sender_role: Mapped[str] = mapped_column(String(20), nullable=False)
+    message_type: Mapped[str] = mapped_column(String(30), default="Message", nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    is_read_by_student: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_read_by_mentor: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_read_by_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class MentorshipActivityLog(Base):
+    __tablename__ = "mentorship_activity_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id"), nullable=True, index=True)
+    assignment_id: Mapped[int | None] = mapped_column(ForeignKey("mentorship_assignments.id"), nullable=True, index=True)
+    help_request_id: Mapped[int | None] = mapped_column(ForeignKey("student_help_requests.id"), nullable=True, index=True)
+    actor_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    actor_role: Mapped[str] = mapped_column(String(20), nullable=False)
+    action: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    is_private: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class MentorshipFeedback(Base):
+    __tablename__ = "mentorship_feedback"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    assignment_id: Mapped[int | None] = mapped_column(ForeignKey("mentorship_assignments.id"), nullable=True, index=True)
+    session_id: Mapped[int | None] = mapped_column(ForeignKey("mentorship_sessions.id"), nullable=True, index=True)
+    plan_id: Mapped[int | None] = mapped_column(ForeignKey("student_learning_plans.id"), nullable=True, index=True)
+    help_request_id: Mapped[int | None] = mapped_column(ForeignKey("student_help_requests.id"), nullable=True, index=True)
+    author_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    author_role: Mapped[str] = mapped_column(String(20), nullable=False)
+    subject_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    ratings: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    average_rating: Mapped[float] = mapped_column(Float, nullable=False)
+    suggestions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_anonymous: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class MentorRecognition(Base):
+    __tablename__ = "mentor_recognitions"
+    __table_args__ = (
+        UniqueConstraint("mentor_user_id", "badge_title", name="uq_mentor_recognition_user_badge"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    mentor_profile_id: Mapped[int] = mapped_column(ForeignKey("alumni_mentor_profiles.id"), nullable=False, index=True)
+    mentor_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    badge_title: Mapped[str] = mapped_column(String(80), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    verified_sessions_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    verified_plans_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    verified_students_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="Pending", nullable=False, index=True)
+    nominated_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class MentorshipNotificationPreference(Base):
+    __tablename__ = "mentorship_notification_preferences"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True, nullable=False, index=True)
+    assignments: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    sessions: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    learning_plans: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    help_requests: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    messages: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    feedback: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+# --- Merged from lifecycle_models.py ---
+from datetime import datetime
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    JSON,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+
+
+class MaatramZone(Base):
+    __tablename__ = "maatram_zones"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
+    code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False, index=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    incharge_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(20), default="Active", nullable=False, index=True)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class ZoneAssignmentHistory(Base):
+    __tablename__ = "zone_assignment_history"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    zone_id: Mapped[int] = mapped_column(ForeignKey("maatram_zones.id"), nullable=False, index=True)
+    member_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id"), nullable=True, index=True)
+    alumni_id: Mapped[int | None] = mapped_column(ForeignKey("alumni.id"), nullable=True, index=True)
+    member_role: Mapped[str] = mapped_column(String(30), nullable=False)
+    previous_zone_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    new_zone_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    action: Mapped[str] = mapped_column(String(40), nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    actor_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class AlumniZoneLink(Base):
+    __tablename__ = "alumni_zone_links"
+    __table_args__ = (UniqueConstraint("alumni_id", name="uq_alumni_zone_link_alumni"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    alumni_id: Mapped[int] = mapped_column(ForeignKey("alumni.id"), nullable=False, index=True)
+    zone_id: Mapped[int] = mapped_column(ForeignKey("maatram_zones.id"), nullable=False, index=True)
+    assigned_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    assigned_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class AlumniAnchorAssignment(Base):
+    __tablename__ = "alumni_anchor_assignments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), nullable=False, index=True)
+    student_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    anchor_alumni_id: Mapped[int] = mapped_column(ForeignKey("alumni.id"), nullable=False, index=True)
+    anchor_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    assigned_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    status: Mapped[str] = mapped_column(String(30), default="Active", nullable=False, index=True)
+    guidance_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reassignment_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    linked_mentorship_assignment_id: Mapped[int | None] = mapped_column(ForeignKey("mentorship_assignments.id"), nullable=True)
+    assigned_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class AnchorAssignmentHistory(Base):
+    __tablename__ = "anchor_assignment_history"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), nullable=False, index=True)
+    previous_anchor_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    new_anchor_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    action: Mapped[str] = mapped_column(String(40), nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    actor_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class LifecycleAuditLog(Base):
+    __tablename__ = "lifecycle_audit_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    actor_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    actor_role: Mapped[str] = mapped_column(String(30), nullable=False)
+    action: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    entity_type: Mapped[str] = mapped_column(String(60), nullable=False)
+    entity_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    details: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class DataCorrectionRequest(Base):
+    __tablename__ = "data_correction_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    requester_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    target_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    entity_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    entity_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    field_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    current_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    requested_value: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="Pending", nullable=False, index=True)
+    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+# --- Merged from admin_control_models.py ---
+from datetime import datetime
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    JSON,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+
+
+class OrgMemberAssignment(Base):
+    """Organizational role mapping (Core Team, Zone In-Charge, RMD, Mentor, Anchor, Admin).
+    Reuses existing users without duplicating accounts.
+    """
+    __tablename__ = "org_member_assignments"
+    __table_args__ = (
+        UniqueConstraint("user_id", "org_role", "zone_name", name="uq_org_member_role_zone"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    org_role: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    zone_name: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+    responsibilities: Mapped[str | None] = mapped_column(Text, nullable=True)
+    permissions: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, index=True)
+    assigned_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class PlatformSetting(Base):
+    __tablename__ = "platform_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    setting_key: Mapped[str] = mapped_column(String(80), unique=True, nullable=False, index=True)
+    setting_value: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    description: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+# --- Merged from system_control_models.py ---
+from datetime import datetime
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    JSON,
+    String,
+    Text,
+    func,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+
+
+class ConfigurationHistory(Base):
+    __tablename__ = "configuration_history"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    setting_key: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    previous_value: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    new_value: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    changed_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class SecurityEvent(Base):
+    __tablename__ = "security_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    event_type: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    severity: Mapped[str] = mapped_column(String(20), default="info", nullable=False, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    actor_username: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    outcome: Mapped[str] = mapped_column(String(30), default="success", nullable=False)
+    details: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class UserSessionRecord(Base):
+    __tablename__ = "user_session_records"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="Active", nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    last_activity: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    revoked_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+
+
+class BackupMetadata(Base):
+    __tablename__ = "backup_metadata"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    file_name: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    backup_type: Mapped[str] = mapped_column(String(30), default="manual_json", nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="Completed", nullable=False, index=True)
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    sha256_checksum: Mapped[str] = mapped_column(String(64), nullable=False)
+    tables_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    rows_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class RestoreHistory(Base):
+    __tablename__ = "restore_history"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    backup_id: Mapped[int] = mapped_column(ForeignKey("backup_metadata.id"), nullable=False, index=True)
+    pre_restore_backup_id: Mapped[int | None] = mapped_column(ForeignKey("backup_metadata.id"), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    details: Mapped[str | None] = mapped_column(Text, nullable=True)
+    performed_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class SystemErrorRecord(Base):
+    __tablename__ = "system_error_records"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    category: Mapped[str] = mapped_column(String(50), default="backend", nullable=False, index=True)
+    severity: Mapped[str] = mapped_column(String(20), default="error", nullable=False, index=True)
+    path: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    summary: Mapped[str] = mapped_column(String(500), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="Open", nullable=False, index=True)
+    resolution_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class SystemAlert(Base):
+    __tablename__ = "system_alerts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    alert_type: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    severity: Mapped[str] = mapped_column(String(20), default="warning", nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(180), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="Open", nullable=False, index=True)
+    resolution_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)

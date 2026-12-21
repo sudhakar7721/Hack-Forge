@@ -9,6 +9,7 @@ import '@fontsource/noto-sans-tamil/tamil-700.css';
 import App from './App.jsx';
 import './styles.css';
 import './components/components.css';
+import './styles/apple-maatram.css';
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>

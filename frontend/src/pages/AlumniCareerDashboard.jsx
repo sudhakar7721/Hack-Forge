@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { safeExternalUrl } from '../utils/safeUrl';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowDown,
@@ -559,7 +560,7 @@ export function AlumniCareerDashboard({ api, user, setUser, setMessage, setError
                       ['LinkedIn', profile.linkedin_profile, <LinkIcon size={15} />],
                       ['GitHub', profile.professional?.github_profile, <Github size={15} />],
                       ['Portfolio', profile.professional?.portfolio_website, <ArrowUpRight size={15} />],
-                    ].map(([label, url, icon]) => url ? <a key={label} href={url} target="_blank" rel="noreferrer">{icon}<span>{label}</span><ArrowUpRight size={13} /></a> : <span className="career-link-empty" key={label}>{icon}<span>{label} · not added</span></span>)}
+                    ].map(([label, url, icon]) => { const safe = safeExternalUrl(url); return safe ? <a key={label} href={safe} target="_blank" rel="noopener noreferrer">{icon}<span>{label}</span><ArrowUpRight size={13} /></a> : <span className="career-link-empty" key={label}>{icon}<span>{label} · not added</span></span>; })}
                     <button className="career-light-button" onClick={() => setSection('professional')}>Manage career links <ArrowRight size={14} /></button>
                   </section>
                 </div>

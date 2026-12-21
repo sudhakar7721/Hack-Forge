@@ -143,8 +143,9 @@ class WorkbookImportTests(unittest.TestCase):
                 self.assertEqual(db.scalar(select(func.count(ZoneInformation.id))), 0)
                 self.assertEqual(db.scalar(select(func.count(AlumniProject.id))), 0)
                 self.assertEqual(db.scalar(select(func.count(AlumniAvailability.id))), 0)
-                self.assertEqual(dashboard("admin", db)["approved"], 50)
-                self.assertEqual(dashboard("admin", db)["alumni"], 20)
+                admin_user = db.scalar(select(User).where(User.role == "admin"))
+                self.assertEqual(dashboard("admin", admin_user, db)["approved"], 50)
+                self.assertEqual(dashboard("admin", admin_user, db)["alumni"], 20)
                 students = db.scalars(select(Student)).all()
                 self.assertGreaterEqual(len({student.department for student in students}), 15)
                 college_departments = {}
@@ -190,22 +191,26 @@ class WorkbookImportTests(unittest.TestCase):
             self.assertEqual(updated_counts["student"], 51)
             self.assertEqual(updated_department_count, 51)
             with Session(test_engine) as db:
+                with updated_credentials.open(newline="", encoding="utf-8") as file:
+                    updated_rows = list(csv.DictReader(file))
                 first_login = db.scalar(select(User).where(User.username == "test_student_01"))
+                updated_row = next(row for row in updated_rows if row["Username"] == first_login.username)
+                temp_pw_first = updated_row["Temporary Password"]
+                self.assertGreaterEqual(len(temp_pw_first), 16)
+                self.assertNotEqual(temp_pw_first, "test_student_data_1_student")
                 auth = login(LoginIn(
                     username="TEST_STUDENT_01",
-                    password="test_student_data_1_student",
+                    password=temp_pw_first,
                 ), db)
                 self.assertEqual(auth["username"], first_login.username)
                 self.assertEqual(first_login.email, "stu1@example.test")
+                extra_row = next(row for row in updated_rows if row["Username"] == "new.student")
+                self.assertNotEqual(extra_row["Temporary Password"], "new_student_student")
                 extra_auth = login(LoginIn(
                     username="new.student",
-                    password="new_student_student",
+                    password=extra_row["Temporary Password"],
                 ), db)
                 self.assertEqual(extra_auth["username"], "new.student")
-                with updated_credentials.open(newline="", encoding="utf-8") as file:
-                    updated_rows = list(csv.DictReader(file))
-                updated_row = next(row for row in updated_rows if row["Username"] == first_login.username)
-                self.assertEqual(updated_row["Temporary Password"], "test_student_data_1_student")
                 self.assertEqual(db.scalar(select(func.count(User.id))), 78)
                 self.assertEqual(db.scalar(select(func.count(Student.id))), 51)
                 self.assertEqual(

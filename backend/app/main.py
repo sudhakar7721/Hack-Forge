@@ -28,12 +28,24 @@ from fastapi import FastAPI, Depends, File, Header, HTTPException, Query, Reques
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse, Response
 from sqlalchemy.orm import Session
-from sqlalchemy import select, func, text, inspect, Text, or_
+from sqlalchemy import select, func, text, inspect, Boolean, Text, or_
 from sqlalchemy.exc import IntegrityError
 from passlib.context import CryptContext
 
 from .account_utils import available_username
 from .database import Base, engine, get_db
+from .security import (
+    client_ip,
+    is_production,
+    is_safe_external_url,
+    login_throttle,
+    rate_limiter,
+    sanitize_filename,
+    validate_base64_attachment,
+    validate_base64_image_data_uri,
+    validate_password_strength,
+    validate_upload_bytes,
+)
 from .models import (
     User, Student, Alumni, AlumniMembership, AlumniProfessionalProfile, AlumniTimelineEvent,
     ZoneInformation, StudentFeedback, AlumniProject, AlumniAvailability, AlumniCommunityPost,
@@ -124,24 +136,27 @@ MEMBERSHIP_PROFILE_FIELDS = (
 
 
 def github_session_secret() -> str:
-    secret = os.getenv("GITHUB_SESSION_SECRET")
-    if os.getenv("ENVIRONMENT", "").lower() == "production" and (
-        not secret or len(secret) < 32 or secret.lower().startswith("replace-with")
-    ):
-        raise RuntimeError("Set a strong GITHUB_SESSION_SECRET of at least 32 characters before running in production")
-    secret = secret or os.getenv("GITHUB_CLIENT_SECRET")
-    if secret:
+    secret = (os.getenv("GITHUB_SESSION_SECRET") or "").strip()
+    if is_production():
+        if not secret or len(secret) < 32 or secret.lower().startswith("replace-with"):
+            raise RuntimeError("Set a strong GITHUB_SESSION_SECRET of at least 32 characters before running in production")
         return secret
-    if os.getenv("ENVIRONMENT", "").lower() == "production":
-        raise RuntimeError("Set GITHUB_SESSION_SECRET before running in production")
+    if secret and not secret.lower().startswith("replace-with"):
+        return secret
     return LOCAL_SESSION_SECRET
 
 
-LOCAL_SESSION_SECRET = secrets.token_urlsafe(32)
+LOCAL_SESSION_SECRET = secrets.token_urlsafe(48)
+DUMMY_BCRYPT_HASH = pwd.hash("maatram-timing-equalizer-never-matches")
+_PENDING_RESET_OTPS: dict[str, dict[str, Any]] = {}
 
 
-def github_session_token(user: User) -> str:
-    payload = f"{user.id}.{user.role}.{user.display_name}".encode("utf-8")
+def _is_production() -> bool:
+    return is_production()
+
+
+def github_session_token(user: User, lifetime: int = 60 * 60 * 8) -> str:
+    payload = f"{user.id}.{int(time.time()) + lifetime}.{user.role}.{user.display_name}".encode("utf-8")
     encoded = base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
     signature = hmac.new(github_session_secret().encode("utf-8"), encoded.encode("ascii"), hashlib.sha256).hexdigest()
     return f"{encoded}.{signature}"
@@ -157,34 +172,65 @@ def read_github_session(token: str | None) -> dict | None:
     try:
         padding = "=" * (-len(encoded) % 4)
         raw = base64.urlsafe_b64decode(encoded + padding).decode("utf-8")
-        user_id, role, display_name = raw.split(".", 2)
-        return {"id": int(user_id), "role": role, "display_name": display_name}
+        parts = raw.split(".", 3)
+        if len(parts) == 4:
+            user_id, expires_at, role, display_name = parts
+            if int(expires_at) < int(time.time()):
+                return None
+            return {"id": int(user_id), "role": role, "display_name": display_name}
+        return None
     except (ValueError, UnicodeDecodeError):
         return None
 
 
-def api_session_token(user: User, lifetime: int = 60 * 60 * 8) -> str:
-    payload = f"{user.id}.{int(time.time()) + lifetime}".encode("ascii")
+def api_session_token(user: User, lifetime: int = 60 * 60 * 8, *, session_nonce: str | None = None) -> str:
+    if session_nonce:
+        payload = f"{user.id}.{int(time.time()) + lifetime}.{session_nonce}".encode("ascii")
+    else:
+        payload = f"{user.id}.{int(time.time()) + lifetime}".encode("ascii")
     encoded = base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
     signature = hmac.new(github_session_secret().encode("utf-8"), encoded.encode("ascii"), hashlib.sha256).hexdigest()
     return f"{encoded}.{signature}"
 
 
-def api_session_user_id(token: str | None) -> int | None:
+def create_tracked_session(user: User, db: Session, user_agent: str = "api", lifetime: int = 60 * 60 * 8) -> str:
+    from .platform_routers import hash_token
+    from .models import UserSessionRecord
+    nonce = secrets.token_hex(16)
+    token = api_session_token(user, lifetime=lifetime, session_nonce=nonce)
+    db.add(UserSessionRecord(
+        user_id=user.id,
+        token_hash=hash_token(token),
+        user_agent=(user_agent or "api")[:255],
+        status="Active",
+        expires_at=datetime.now() + timedelta(seconds=lifetime),
+    ))
+    return token
+
+
+def _parse_api_session_token(token: str | None) -> tuple[int | None, bool]:
     if not token or "." not in token:
-        return None
+        return None, False
     encoded, signature = token.rsplit(".", 1)
     expected = hmac.new(github_session_secret().encode("utf-8"), encoded.encode("ascii"), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(signature, expected):
-        return None
+        return None, False
     try:
         payload = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)).decode("ascii")
-        user_id, expires_at = payload.split(".", 1)
+        parts = payload.split(".", 2)
+        if len(parts) not in {2, 3}:
+            return None, False
+        user_id, expires_at = parts[0], parts[1]
         if int(expires_at) < int(time.time()):
-            return None
-        return int(user_id)
+            return None, False
+        return int(user_id), len(parts) == 3
     except (ValueError, UnicodeDecodeError):
-        return None
+        return None, False
+
+
+def api_session_user_id(token: str | None) -> int | None:
+    user_id, _ = _parse_api_session_token(token)
+    return user_id
 
 
 def authenticated_user(
@@ -192,10 +238,26 @@ def authenticated_user(
     db: Session = Depends(get_db),
 ) -> User:
     scheme, _, token = (authorization or "").partition(" ")
-    user_id = api_session_user_id(token) if scheme.lower() == "bearer" else None
+    if scheme.lower() != "bearer" or not token:
+        raise HTTPException(401, "Sign in to continue")
+    user_id, is_tracked = _parse_api_session_token(token)
     user = db.get(User, user_id) if user_id else None
     if not user or not user.active:
         raise HTTPException(401, "Sign in to continue")
+    from .platform_routers import hash_token
+    from .models import UserSessionRecord
+    th = hash_token(token)
+    sess = db.scalar(select(UserSessionRecord).where(UserSessionRecord.token_hash == th))
+    if is_tracked or _is_production():
+        if sess is None or sess.status != "Active" or (sess.expires_at and sess.expires_at < datetime.now()):
+            raise HTTPException(401, "Session has expired or been revoked. Please sign in again.")
+        sess.last_activity = datetime.now()
+        db.commit()
+    elif sess is not None:
+        if sess.status != "Active" or (sess.expires_at and sess.expires_at < datetime.now()):
+            raise HTTPException(401, "Session has been revoked. Please sign in again.")
+        sess.last_activity = datetime.now()
+        db.commit()
     return user
 
 
@@ -239,7 +301,14 @@ def migrate_schema():
                 col_type = column.type.compile(dialect=engine.dialect)
                 default_sql = ""
                 if column.server_default is not None:
-                    default_sql = f" DEFAULT {column.server_default.arg}"
+                    server_default = column.server_default.arg
+                    if isinstance(server_default, str):
+                        if isinstance(column.type, Boolean) and server_default in {"0", "1"}:
+                            default_sql = f" DEFAULT {server_default}"
+                        else:
+                            default_sql = " DEFAULT '" + server_default.replace("'", "''") + "'"
+                    else:
+                        default_sql = f" DEFAULT {server_default}"
                 elif column.default is not None and not callable(column.default.arg) and not isinstance(column.type, Text):
                     value = column.default.arg
                     if isinstance(value, str):
@@ -258,16 +327,30 @@ def migrate_schema():
             if "username" in user_columns or "username" in added_columns.get("users", set()):
                 conn.execute(text("UPDATE users SET username=email WHERE username IS NULL OR username=''"))
         if {"users", "alumni"}.issubset(table_names):
-            conn.execute(text(
-                "UPDATE alumni SET user_id = ("
-                "SELECT MIN(users.id) FROM users "
-                "WHERE users.role='alumni' AND lower(users.full_name)=lower(alumni.full_name)"
-                ") WHERE alumni.user_id IS NULL "
-                "AND (SELECT COUNT(*) FROM users WHERE users.role='alumni' "
-                "AND lower(users.full_name)=lower(alumni.full_name))=1 "
-                "AND (SELECT COUNT(*) FROM alumni AS matching_alumni "
-                "WHERE lower(matching_alumni.full_name)=lower(alumni.full_name))=1"
-            ))
+            alumni_rows = conn.execute(text("SELECT id, user_id, full_name FROM alumni")).fetchall()
+            user_rows = conn.execute(text("SELECT id, full_name FROM users WHERE role='alumni'")).fetchall()
+            users_by_name: dict[str, list[int]] = {}
+            for uid, full_name in user_rows:
+                key = (full_name or "").strip().lower()
+                if key:
+                    users_by_name.setdefault(key, []).append(uid)
+            alumni_by_name: dict[str, list[tuple[int, int | None]]] = {}
+            assigned_user_ids = {uid for _, uid, _ in alumni_rows if uid is not None}
+            for aid, uid, full_name in alumni_rows:
+                key = (full_name or "").strip().lower()
+                if key:
+                    alumni_by_name.setdefault(key, []).append((aid, uid))
+            for key, matching_alumni in alumni_by_name.items():
+                matching_users = users_by_name.get(key, [])
+                if len(matching_alumni) == 1 and len(matching_users) == 1:
+                    aid, current_uid = matching_alumni[0]
+                    target_uid = matching_users[0]
+                    if current_uid is None and target_uid not in assigned_user_ids:
+                        conn.execute(
+                            text("UPDATE alumni SET user_id = :uid WHERE id = :aid"),
+                            {"uid": target_uid, "aid": aid},
+                        )
+                        assigned_user_ids.add(target_uid)
 
     inspector = inspect(engine)
     if "users" in inspector.get_table_names():
@@ -346,12 +429,28 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Maatram - Student Lifecycle API", version="1.1.0",
-              description="Role-based student lifecycle and alumni management API", lifespan=lifespan)
+_ENABLE_DOCS = (not _is_production()) or (os.getenv("ENABLE_API_DOCS", "").strip().lower() == "true")
+_CORS_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+    if origin.strip() and origin.strip() != "*"
+] or ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+app = FastAPI(
+    title="Maatram - Student Lifecycle API",
+    version="1.1.0",
+    description="Role-based student lifecycle and alumni management API",
+    lifespan=lifespan,
+    docs_url="/docs" if _ENABLE_DOCS else None,
+    redoc_url="/redoc" if _ENABLE_DOCS else None,
+    openapi_url="/openapi.json" if _ENABLE_DOCS else None,
+)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-    allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
+    allow_origins=_CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-Requested-With"],
 )
 
 
@@ -414,18 +513,46 @@ def health():
 
 
 @app.post("/api/auth/login")
-def login(data: LoginIn, db: Session = Depends(get_db)):
+def login(data: LoginIn, db: Session = Depends(get_db), request: Request = None):
+    from .platform_routers import record_security_event
+    ip = client_ip(request)
+    rate_limiter.check(f"login:ip:{ip}", max_requests=20, window_seconds=60)
+    throttle_key = f"{ip}:{data.username}"
+    login_throttle.check_allowed(throttle_key)
+
     user = db.scalar(select(User).where(User.username == data.username, User.active.is_(True)))
-    if not user or not safe_verify(data.password, user.password_hash):
+    password_ok = safe_verify(data.password, user.password_hash if user else DUMMY_BCRYPT_HASH)
+    if not user or not password_ok:
+        failures = login_throttle.record_failure(throttle_key)
+        record_security_event(
+            db, "login_failed",
+            severity="warning" if failures < 5 else "critical",
+            actor_username=data.username, outcome="denied",
+            details={"ip": ip, "failure_count": failures},
+        )
+        db.commit()
         raise HTTPException(401, "Username or password is incorrect")
     if data.role and user.role != data.role:
+        record_security_event(db, "login_role_mismatch", severity="warning", user_id=user.id, actor_username=data.username, outcome="denied", details={"ip": ip})
+        db.commit()
         raise HTTPException(403, "Choose the correct login type for this account")
+    login_throttle.record_success(throttle_key)
+    ua = (request.headers.get("user-agent") if request else "api") or "api"
+    token = create_tracked_session(user, db, user_agent=ua)
+    record_security_event(db, "login_success", severity="info", user_id=user.id, actor_username=user.username, outcome="success", details={"ip": ip})
+    db.commit()
     return {"id": user.id, "username": user.username, "role": user.role, "display_name": user.display_name,
-            "phone": user.phone, "access_token": api_session_token(user), "message": "Login successful"}
+            "phone": user.phone, "access_token": token, "message": "Login successful"}
 
 
 @app.post("/api/auth/register", status_code=201)
-def register(data: RegisterIn, db: Session = Depends(get_db)):
+def register(data: RegisterIn, request: Request, db: Session = Depends(get_db)):
+    from .platform_routers import get_setting_value, record_security_event
+    ip = client_ip(request)
+    rate_limiter.check(f"register:ip:{ip}", max_requests=10, window_seconds=300)
+    general_cfg = get_setting_value(db, "general")
+    if not bool(general_cfg.get("public_registration_enabled", True)):
+        raise HTTPException(403, "Public self-registration is currently disabled. Contact an administrator.")
     if db.scalar(select(User).where(User.email == data.email)):
         raise HTTPException(409, "An account with this email already exists")
     if db.scalar(select(User).where(User.username == data.username)):
@@ -446,6 +573,9 @@ def register(data: RegisterIn, db: Session = Depends(get_db)):
         db.add(user)
         db.flush()
         db.add(Student(user_id=user.id, full_name=data.full_name, email=data.email, phone=data.phone))
+        ua = request.headers.get("user-agent") or "api"
+        token = create_tracked_session(user, db, user_agent=ua)
+        record_security_event(db, "account_registered", severity="info", user_id=user.id, actor_username=user.username, outcome="success", details={"ip": ip})
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -453,7 +583,7 @@ def register(data: RegisterIn, db: Session = Depends(get_db)):
 
     db.refresh(user)
     return {"id": user.id, "username": user.username, "role": user.role, "display_name": user.display_name,
-            "phone": user.phone, "access_token": api_session_token(user), "message": "Student account created successfully"}
+            "phone": user.phone, "access_token": token, "message": "Student account created successfully"}
 
 
 @app.get("/api/auth/github/login")
@@ -471,8 +601,9 @@ def github_login(role: str = "student"):
         "state": state,
     })
     response = RedirectResponse(f"https://github.com/login/oauth/authorize?{params}", status_code=302)
-    response.set_cookie("github_oauth_state", state, httponly=True, samesite="lax", max_age=600)
-    response.set_cookie("github_oauth_role", role, httponly=True, samesite="lax", max_age=600)
+    secure_cookie = _is_production()
+    response.set_cookie("github_oauth_state", state, httponly=True, samesite="lax", secure=secure_cookie, max_age=600)
+    response.set_cookie("github_oauth_role", "student", httponly=True, samesite="lax", secure=secure_cookie, max_age=600)
     return response
 
 
@@ -527,17 +658,16 @@ async def github_callback(request: Request, code: str, state: str, db: Session =
     display_name = str(profile.get("name") or profile.get("login") or "GitHub User").strip()
     user = db.scalar(select(User).where(User.email == email))
     if user:
-        if user.role != role:
-            raise HTTPException(403, "Choose the correct login type for this GitHub account")
+        if not user.active:
+            raise HTTPException(403, "This account is deactivated. Contact an administrator.")
         user.display_name = display_name
-        user.active = True
     else:
         github_username = available_username(db, str(profile.get("login") or email.split("@", 1)[0]), User)
         user = User(
             username=github_username,
             email=email,
             password_hash=pwd.hash(secrets.token_urlsafe(32)),
-            role=role,
+            role="student",
             display_name=display_name,
             active=True,
         )
@@ -547,7 +677,7 @@ async def github_callback(request: Request, code: str, state: str, db: Session =
 
     frontend_url = os.getenv("GITHUB_FRONTEND_URL", "http://localhost:5173").rstrip("/")
     response = RedirectResponse(frontend_url, status_code=302)
-    response.set_cookie("github_session", github_session_token(user), httponly=True, samesite="lax", max_age=60 * 60 * 8)
+    response.set_cookie("github_session", github_session_token(user), httponly=True, samesite="lax", secure=_is_production(), max_age=60 * 60 * 8)
     response.delete_cookie("github_oauth_state")
     response.delete_cookie("github_oauth_role")
     return response
@@ -561,9 +691,12 @@ def github_session(request: Request, db: Session = Depends(get_db)) -> dict | No
     user = db.get(User, session["id"])
     if not user or not user.active:
         return None
+    ua = request.headers.get("user-agent") or "github-oauth"
+    token = create_tracked_session(user, db, user_agent=ua)
+    db.commit()
     return {"id": user.id, "username": user.username, "role": user.role,
             "display_name": user.display_name, "phone": user.phone,
-            "access_token": api_session_token(user), "message": "GitHub sign-in successful"}
+            "access_token": token, "message": "GitHub sign-in successful"}
 
 
 @app.get("/api/auth/session")
@@ -572,50 +705,148 @@ def current_session(user: User = Depends(authenticated_user)):
             "display_name": user.display_name, "phone": user.phone}
 
 
+@app.post("/api/auth/logout")
+def logout(
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    from .platform_routers import hash_token, record_security_event
+    from .models import UserSessionRecord
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() == "bearer" and token:
+        sess = db.scalar(select(UserSessionRecord).where(UserSessionRecord.token_hash == hash_token(token)))
+        if sess and sess.status == "Active":
+            sess.status = "Revoked"
+            sess.revoked_at = datetime.now()
+            sess.revoked_by = sess.user_id
+            record_security_event(db, "logout", severity="info", user_id=sess.user_id, outcome="success")
+            db.commit()
+    response = JSONResponse({"message": "Signed out successfully"})
+    response.delete_cookie("github_session")
+    return response
+
+
 @app.post("/api/auth/github/logout")
-def github_logout():
+def github_logout(authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
+    from .platform_routers import hash_token
+    from .models import UserSessionRecord
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() == "bearer" and token:
+        sess = db.scalar(select(UserSessionRecord).where(UserSessionRecord.token_hash == hash_token(token)))
+        if sess and sess.status == "Active":
+            sess.status = "Revoked"
+            sess.revoked_at = datetime.now()
+            sess.revoked_by = sess.user_id
+            db.commit()
     response = RedirectResponse("/api/health", status_code=302)
     response.delete_cookie("github_session")
     return response
 
 
 @app.post("/api/auth/forgot-password")
-def forgot_password(payload: dict, db: Session = Depends(get_db)):
+def forgot_password(payload: dict, request: Request, db: Session = Depends(get_db)):
+    ip = client_ip(request)
+    rate_limiter.check(f"forgot:ip:{ip}", max_requests=10, window_seconds=300)
     phone = str(payload.get("phone", "")).strip()
-    if len(phone) < 8:
+    if len(phone) < 8 or len(phone) > 20:
         raise HTTPException(400, "Enter a valid phone number")
+    rate_limiter.check(f"forgot:phone:{phone}", max_requests=5, window_seconds=600)
     user = db.scalar(select(User).where(User.phone == phone, User.active.is_(True)))
     if not user:
-        raise HTTPException(404, "No active account is linked to this phone number")
-    # Demo-only OTP. Replace with a real SMS provider before production deployment.
-    return {"message": "Demo OTP generated. SMS is not configured.", "demo_otp": "123456"}
+        # Generic response prevents phone-number account enumeration.
+        return {"message": "If an active account matches that phone number, a one-time reset code has been generated."}
+    otp = f"{secrets.randbelow(900000) + 100000}"
+    _PENDING_RESET_OTPS[phone] = {
+        "user_id": user.id,
+        "otp_hash": hashlib.sha256(otp.encode("ascii")).hexdigest(),
+        "expires_at": time.time() + 600,
+        "attempts": 0,
+    }
+    if _is_production():
+        return {"message": "If an active account matches that phone number, a one-time reset code has been generated. Configure SMS delivery to deliver codes in production."}
+    return {"message": "Local test OTP generated (valid 10 minutes, single use). Configure SMS before production.", "demo_otp": otp}
 
 
 @app.post("/api/auth/reset-password")
-def reset_password(payload: dict, db: Session = Depends(get_db)):
-    username = str(payload.get("username", "")).strip()
+def reset_password(payload: dict, request: Request, db: Session = Depends(get_db)):
+    from .platform_routers import record_security_event
+    from .models import UserSessionRecord
+    rate_limiter.check(f"reset:ip:{client_ip(request)}", max_requests=20, window_seconds=300)
+    username = str(payload.get("username", "")).strip().lower()
     otp = str(payload.get("otp", "")).strip()
     phone = str(payload.get("phone", "")).strip()
     new_password = str(payload.get("new_password", ""))
-    if otp != "123456":
-        raise HTTPException(400, "Invalid demo OTP")
-    if len(new_password) < 8:
-        raise HTTPException(400, "New password must be at least 8 characters")
-    user = db.scalar(select(User).where(User.username == username, User.active.is_(True)))
-    if not user:
-        raise HTTPException(404, "Username not found")
-    if not phone or user.phone != phone:
-        raise HTTPException(403, "Phone number does not match this account")
+    try:
+        validate_password_strength(new_password)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    record = _PENDING_RESET_OTPS.get(phone)
+    if not record or record["expires_at"] < time.time():
+        _PENDING_RESET_OTPS.pop(phone, None)
+        raise HTTPException(400, "Invalid or expired reset code")
+    record["attempts"] += 1
+    if record["attempts"] > 5:
+        _PENDING_RESET_OTPS.pop(phone, None)
+        raise HTTPException(429, "Too many invalid OTP attempts. Request a new code.")
+    otp_hash = hashlib.sha256(otp.encode("ascii")).hexdigest()
+    if not hmac.compare_digest(otp_hash, record["otp_hash"]):
+        raise HTTPException(400, "Invalid or expired reset code")
+    user = db.scalar(select(User).where(User.id == record["user_id"], User.username == username, User.active.is_(True)))
+    if not user or user.phone != phone:
+        raise HTTPException(400, "Invalid reset details")
+    _PENDING_RESET_OTPS.pop(phone, None)
     user.password_hash = pwd.hash(new_password)
+    for sess in db.scalars(select(UserSessionRecord).where(UserSessionRecord.user_id == user.id, UserSessionRecord.status == "Active")).all():
+        sess.status = "Revoked"
+        sess.revoked_at = datetime.now()
+        sess.revoked_by = user.id
+    record_security_event(db, "password_reset", severity="info", user_id=user.id, actor_username=user.username, outcome="success")
     db.commit()
     return {"message": "Password reset. Please sign in again."}
 
 
+@app.post("/api/auth/change-password")
+def change_password(payload: dict, user: User = Depends(authenticated_user), db: Session = Depends(get_db)):
+    from .platform_routers import record_security_event
+    from .models import UserSessionRecord
+    current_password = str(payload.get("current_password", ""))
+    new_password = str(payload.get("new_password", ""))
+    if not safe_verify(current_password, user.password_hash):
+        record_security_event(db, "password_change_failed", severity="warning", user_id=user.id, actor_username=user.username, outcome="denied")
+        db.commit()
+        raise HTTPException(400, "Current password is incorrect")
+    try:
+        validate_password_strength(new_password)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if current_password == new_password:
+        raise HTTPException(400, "Choose a new password different from your current password")
+    user.password_hash = pwd.hash(new_password)
+    for sess in db.scalars(select(UserSessionRecord).where(UserSessionRecord.user_id == user.id, UserSessionRecord.status == "Active")).all():
+        sess.status = "Revoked"
+        sess.revoked_at = datetime.now()
+        sess.revoked_by = user.id
+    record_security_event(db, "password_changed", severity="info", user_id=user.id, actor_username=user.username, outcome="success")
+    db.commit()
+    return {"message": "Password updated successfully. Please sign in again."}
+
+
 @app.get("/api/dashboard/{role}")
-def dashboard(role: str, db: Session = Depends(get_db)):
+def dashboard(role: str, user: User = Depends(authenticated_user), db: Session = Depends(get_db)):
     role = role.lower()
     if role not in {"student", "alumni", "admin", "core"}:
         raise HTTPException(404, "Unknown role")
+    if user.role not in {"admin", "core"} and user.role != role:
+        raise HTTPException(403, "You are not authorized to view this dashboard")
+    if user.role == "student":
+        own_student = db.scalar(select(Student).where(Student.user_id == user.id))
+        return {
+            "role": "student",
+            "students": 1 if own_student else 0,
+            "approved": 1 if own_student and (own_student.application_status or "").lower().startswith("approved") else 0,
+            "waiting": 1 if own_student and own_student.application_status == "Waiting List" else 0,
+            "course_completed": 1 if own_student and own_student.course_completion_status == "Completed" else 0,
+        }
     recent_cutoff = datetime.now() - timedelta(days=30)
     return {
         "role": role,
@@ -834,6 +1065,22 @@ def get_notifications(user: User = Depends(authenticated_user), db: Session = De
         "read_at": item.read_at,
         "created_at": item.created_at,
     } for item in rows]
+
+
+@app.post("/api/notifications/read-all")
+def mark_all_notifications_read(
+    user: User = Depends(authenticated_user),
+    db: Session = Depends(get_db),
+):
+    rows = db.scalars(select(InAppNotification).where(
+        InAppNotification.user_id == user.id,
+        InAppNotification.read_at.is_(None),
+    )).all()
+    now = datetime.now()
+    for item in rows:
+        item.read_at = now
+    db.commit()
+    return {"message": "All notifications marked as read", "updated": len(rows)}
 
 
 @app.post("/api/notifications/{notification_id}/read")
@@ -1668,7 +1915,9 @@ def update_alumni_membership_status(
 
 @app.get("/api/students")
 def list_students(
-    q: str = Query(default=""),
+    q: str = Query(default="", max_length=120),
+    limit: int = Query(default=200, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     user: User = Depends(authenticated_user),
     db: Session = Depends(get_db),
 ):
@@ -1677,10 +1926,17 @@ def list_students(
         stmt = stmt.where(Student.user_id == user.id)
     elif user.role not in {"admin", "core", "alumni"}:
         raise HTTPException(403, "You do not have access to student records")
-    records = db.scalars(stmt).all()
     if q.strip():
-        ql = q.strip().lower()
-        records = [s for s in records if any(ql in (value or "").lower() for value in (s.full_name, s.application_number, s.email, s.registration_number, s.college, s.department))]
+        pattern = f"%{q.strip()}%"
+        stmt = stmt.where(or_(
+            Student.full_name.ilike(pattern),
+            Student.application_number.ilike(pattern),
+            Student.email.ilike(pattern),
+            Student.registration_number.ilike(pattern),
+            Student.college.ilike(pattern),
+            Student.department.ilike(pattern),
+        ))
+    records = db.scalars(stmt.offset(offset).limit(limit)).all()
     return [student_response(s, user) for s in records]
 
 
@@ -1758,8 +2014,15 @@ def update_student(student_id: int, data: StudentIn, user: User = Depends(authen
         raise HTTPException(403, "You can only update your own student profile")
     fields = student_payload(data)
     if is_owner:
-        for key in ("passed_out_year", "passing_month", "course_completion_status",
-                    "course_completion_verified", "alumni_conversion_status"):
+        protected_owner_fields = (
+            "application_number", "application_status", "admission_status",
+            "application_details", "tele_verification_comment", "physical_verification_comment",
+            "admission_date", "fees_details", "fees",
+            "anchor_name", "mentor_name", "zone_incharge", "zone_name", "zone", "spoc_name",
+            "passed_out_year", "passing_month", "course_completion_status",
+            "course_completion_verified", "alumni_conversion_status",
+        )
+        for key in protected_owner_fields:
             fields[key] = getattr(student, key)
     for key, value in fields.items():
         setattr(student, key, value)
@@ -1868,7 +2131,7 @@ def update_alumni(alumni_id: int, data: AlumniIn, user: User = Depends(authentic
 
 @app.get("/api/informations")
 def get_informations(
-    zone: str = Query(default=""),
+    zone: str = Query(default="", max_length=120),
     user: User = Depends(authenticated_user),
     db: Session = Depends(get_db),
 ):
@@ -1877,9 +2140,20 @@ def get_informations(
         student = db.scalar(select(Student).where(Student.user_id == user.id))
         own_zone = (student.zone_name or student.zone_incharge or "") if student else ""
         stmt = stmt.where((ZoneInformation.zone_name == own_zone) | (ZoneInformation.zone_name == ""))
+    elif user.role == "alumni":
+        from .models import MaatramZone
+        assigned_zones = [
+            z.name for z in db.scalars(select(MaatramZone).where(MaatramZone.incharge_user_id == user.id)).all()
+        ]
+        if zone.strip() and zone.strip() in assigned_zones:
+            stmt = stmt.where((ZoneInformation.zone_name == zone.strip()) | (ZoneInformation.zone_name == ""))
+        elif assigned_zones:
+            stmt = stmt.where(or_(ZoneInformation.zone_name.in_(assigned_zones), ZoneInformation.zone_name == ""))
+        else:
+            stmt = stmt.where(ZoneInformation.zone_name == "")
     elif zone.strip():
-        stmt = stmt.where((ZoneInformation.zone_name == zone) | (ZoneInformation.zone_name == ""))
-    return [info_dict(x) for x in db.scalars(stmt).all()]
+        stmt = stmt.where((ZoneInformation.zone_name == zone.strip()) | (ZoneInformation.zone_name == ""))
+    return [info_dict(x) for x in db.scalars(stmt.limit(200)).all()]
 
 
 @app.post("/api/informations")
@@ -1887,14 +2161,35 @@ def post_information(payload: dict, user: User = Depends(authenticated_user), db
     if user.role not in {"admin", "core", "alumni"}:
         raise HTTPException(403, "You cannot publish zone information")
     title = str(payload.get("title", "")).strip()
-    if not title:
-        raise HTTPException(400, "Information title is required")
+    if not title or len(title) > 200:
+        raise HTTPException(400, "A valid information title (1-200 characters) is required")
+    zone_name = str(payload.get("zone_name", "")).strip()[:120]
+    message = str(payload.get("message", ""))[:5000]
+    link = str(payload.get("link", "")).strip()[:500]
+    if link and not is_safe_external_url(link):
+        raise HTTPException(400, "Shared links must use HTTPS")
+    if user.role == "alumni":
+        from .models import MaatramZone
+        assigned_zones = {
+            z.name for z in db.scalars(select(MaatramZone).where(MaatramZone.incharge_user_id == user.id)).all()
+        }
+        if not assigned_zones or not zone_name or zone_name not in assigned_zones:
+            raise HTTPException(403, "Only assigned Zone In-Charges can publish information for their zone")
+    attachment_name = str(payload.get("attachment_name", "")).strip()
+    attachment_data = str(payload.get("attachment_data", "")).strip()
+    if attachment_data:
+        if not attachment_name:
+            raise HTTPException(400, "Attachment filename is required")
+        attachment_name = validate_base64_attachment(attachment_name, attachment_data)
+    else:
+        attachment_name = ""
+    effective_role = "Admin" if user.role == "admin" else "Core Team" if user.role == "core" else "Zone Incharge"
     item = ZoneInformation(
-        zone_name=str(payload.get("zone_name", "")).strip(),
-        sender_name=user.display_name, sender_role=user.role,
-        title=title, message=str(payload.get("message", "")), link=str(payload.get("link", "")),
-        attachment_name=str(payload.get("attachment_name", "")), attachment_data=str(payload.get("attachment_data", "")),
-        zone_incharge=str(payload.get("sender_name", "")), description=str(payload.get("message", "")), active=True,
+        zone_name=zone_name,
+        sender_name=user.display_name, sender_role=effective_role,
+        title=title, message=message, link=link,
+        attachment_name=attachment_name, attachment_data=attachment_data,
+        zone_incharge=user.display_name, description=message, active=True,
     )
     db.add(item)
     db.commit()
@@ -1904,7 +2199,7 @@ def post_information(payload: dict, user: User = Depends(authenticated_user), db
 
 @app.get("/api/feedback")
 def get_feedback(
-    zone: str = Query(default=""),
+    zone: str = Query(default="", max_length=120),
     user: User = Depends(authenticated_user),
     db: Session = Depends(get_db),
 ):
@@ -1914,9 +2209,24 @@ def get_feedback(
         if not student:
             return []
         stmt = stmt.where(StudentFeedback.student_id == student.id)
+    elif user.role == "alumni":
+        from .models import MaatramZone
+        assigned_zones = [
+            z.name for z in db.scalars(select(MaatramZone).where(MaatramZone.incharge_user_id == user.id)).all()
+        ]
+        if not assigned_zones:
+            return []
+        if zone.strip():
+            if zone.strip() not in assigned_zones:
+                raise HTTPException(403, "You can only view feedback for your assigned zone")
+            stmt = stmt.where(StudentFeedback.zone_name == zone.strip())
+        else:
+            stmt = stmt.where(StudentFeedback.zone_name.in_(assigned_zones))
+    elif user.role not in {"admin", "core"}:
+        raise HTTPException(403, "You do not have access to student feedback")
     elif zone.strip():
-        stmt = stmt.where(StudentFeedback.zone_name == zone)
-    return [feedback_dict(x) for x in db.scalars(stmt).all()]
+        stmt = stmt.where(StudentFeedback.zone_name == zone.strip())
+    return [feedback_dict(x) for x in db.scalars(stmt.limit(200)).all()]
 
 
 @app.post("/api/feedback")
@@ -1982,21 +2292,25 @@ def create_alumni_project(payload: dict, user: User = Depends(authenticated_user
     if not title or len(title) > 200 or not project_type or len(project_type) > 80:
         raise HTTPException(400, "A valid project type and title are required")
     photo_data = payload.get("photo_data") or None
-    if photo_data and len(str(photo_data)) > 4_200_000:
-        raise HTTPException(413, "Project photos must be smaller than 3 MB")
+    photo_name = None
+    if photo_data:
+        photo_str = str(photo_data).strip()
+        validate_base64_image_data_uri(photo_str, max_decoded_bytes=3 * 1024 * 1024)
+        photo_data = photo_str
+        photo_name = sanitize_filename(str(payload.get("photo_name") or "activity-photo.png"), fallback="activity-photo.png")
     try:
         participant_count = int(payload.get("participant_count")) if payload.get("participant_count") not in (None, "") else None
     except (TypeError, ValueError):
         raise HTTPException(400, "Participant count must be a number")
-    if participant_count is not None and participant_count < 0:
-        raise HTTPException(400, "Participant count cannot be negative")
+    if participant_count is not None and (participant_count < 0 or participant_count > 1_000_000):
+        raise HTTPException(400, "Participant count must be between 0 and 1,000,000")
     item = AlumniProject(
         project_type=project_type, title=title, alumni_user_id=user.id,
-        alumni_name=user.display_name, activity_date=payload.get("activity_date") or None,
-        activity_time=payload.get("activity_time") or None, place=payload.get("place") or None,
-        latitude=payload.get("latitude") or None, longitude=payload.get("longitude") or None,
-        details=payload.get("details") or None, participant_count=participant_count,
-        photo_data=photo_data, photo_name=payload.get("photo_name") or None,
+        alumni_name=user.display_name, activity_date=str(payload.get("activity_date") or "")[:30] or None,
+        activity_time=str(payload.get("activity_time") or "")[:20] or None, place=str(payload.get("place") or "")[:255] or None,
+        latitude=str(payload.get("latitude") or "")[:40] or None, longitude=str(payload.get("longitude") or "")[:40] or None,
+        details=str(payload.get("details") or "")[:5000] or None, participant_count=participant_count,
+        photo_data=photo_data, photo_name=photo_name,
     )
     db.add(item)
     db.commit()
@@ -3184,28 +3498,17 @@ async def upload_career_certificate(
     ).with_for_update())
     if not skill:
         raise HTTPException(404, "Skill plan not found")
-    if file.content_type not in {"application/pdf", "image/png", "image/jpeg"}:
-        raise HTTPException(415, "Certificate must be a PDF, PNG, or JPEG file")
     content = await file.read(5 * 1024 * 1024 + 1)
-    if len(content) > 5 * 1024 * 1024:
-        raise HTTPException(413, "Certificate must be 5 MB or smaller")
-    if not content:
-        raise HTTPException(400, "Certificate file is empty")
-    valid_signature = (
-        content.startswith(b"%PDF-") if file.content_type == "application/pdf"
-        else content.startswith(b"\x89PNG\r\n\x1a\n") if file.content_type == "image/png"
-        else content.startswith(b"\xff\xd8\xff")
+    canonical_mime, safe_name = validate_upload_bytes(
+        filename=file.filename or "certificate.pdf",
+        content=content,
+        allowed_extensions={".pdf", ".png", ".jpg", ".jpeg"},
+        max_bytes=5 * 1024 * 1024,
+        declared_content_type=file.content_type,
     )
-    if not valid_signature:
-        raise HTTPException(415, "Certificate content does not match the selected file type")
     skill.certificate_data = content
-    skill.certificate_content_type = file.content_type
-    skill.certificate_filename = (
-        os.path.basename(file.filename or "certificate")
-        .replace('"', "")
-        .replace("\r", "")
-        .replace("\n", "")[:180]
-    )
+    skill.certificate_content_type = canonical_mime
+    skill.certificate_filename = safe_name
     skill.updated_at = datetime.now()
     db.commit()
     return career_skill_payload(skill)
@@ -3224,12 +3527,13 @@ def download_career_certificate(
     ))
     if not skill or not skill.certificate_data:
         raise HTTPException(404, "Certificate not found")
-    filename = (skill.certificate_filename or "certificate").replace('"', "")
+    filename = sanitize_filename(skill.certificate_filename, fallback="certificate.pdf")
     return Response(
         content=skill.certificate_data,
         media_type=skill.certificate_content_type or "application/octet-stream",
         headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
         },
     )
@@ -4036,19 +4340,21 @@ async def upload_alumni_post_media(post_id: int, file: UploadFile = File(...), u
     post = db.get(AlumniCommunityPost, post_id)
     if not post or post.user_id != user.id:
         raise HTTPException(404, "Community post not found")
-    if file.content_type not in {"image/png", "image/jpeg", "image/webp"}:
-        raise HTTPException(415, "Post media must be PNG, JPEG or WebP")
     content = await file.read(5 * 1024 * 1024 + 1)
-    if len(content) > 5 * 1024 * 1024:
-        raise HTTPException(413, "Post media must be 5 MB or smaller")
+    canonical_mime, safe_name = validate_upload_bytes(
+        filename=file.filename or "community-image.png",
+        content=content,
+        allowed_extensions={".png", ".jpg", ".jpeg", ".webp"},
+        max_bytes=5 * 1024 * 1024,
+        declared_content_type=file.content_type,
+    )
     media = db.scalar(select(CommunityPostMedia).where(CommunityPostMedia.post_id == post_id))
-    safe_name = os.path.basename(file.filename or "community-image")[:255]
     if media:
         media.file_name = safe_name
-        media.content_type = file.content_type
+        media.content_type = canonical_mime
         media.file_data = content
     else:
-        db.add(CommunityPostMedia(post_id=post_id, file_name=safe_name, content_type=file.content_type, file_data=content))
+        db.add(CommunityPostMedia(post_id=post_id, file_name=safe_name, content_type=canonical_mime, file_data=content))
     db.commit()
     return {"media_url": f"/api/alumni/community/posts/{post_id}/media"}
 
@@ -4061,8 +4367,16 @@ def get_alumni_post_media(post_id: int, user: User = Depends(authenticated_user)
         raise HTTPException(404, "Community post media not found")
     if post.visibility == "Private" and post.user_id != user.id and user.role not in {"admin", "core"}:
         raise HTTPException(404, "Community post media not found")
-    safe_name = media.file_name.replace('"', "").replace("\r", "").replace("\n", "")
-    return Response(content=media.file_data, media_type=media.content_type, headers={"Content-Disposition": f'inline; filename="{safe_name}"', "X-Content-Type-Options": "nosniff"})
+    safe_name = sanitize_filename(media.file_name, fallback="community-image")
+    return Response(
+        content=media.file_data,
+        media_type=media.content_type,
+        headers={
+            "Content-Disposition": f'inline; filename="{safe_name}"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @app.post("/api/alumni/community/posts/{post_id}/reactions")
@@ -5222,15 +5536,18 @@ async def upload_contribution_evidence(
         raise HTTPException(404, "Contribution not found")
     if item.status == "Verified":
         raise HTTPException(409, "Verified contributions require re-verification before evidence changes")
-    if file.content_type not in {"application/pdf", "image/png", "image/jpeg", "image/webp"}:
-        raise HTTPException(415, "Evidence must be PDF, PNG, JPEG or WebP")
     content = await file.read(10 * 1024 * 1024 + 1)
-    if len(content) > 10 * 1024 * 1024:
-        raise HTTPException(413, "Evidence must be 10 MB or smaller")
+    canonical_mime, safe_name = validate_upload_bytes(
+        filename=file.filename or "evidence.pdf",
+        content=content,
+        allowed_extensions={".pdf", ".png", ".jpg", ".jpeg", ".webp"},
+        max_bytes=10 * 1024 * 1024,
+        declared_content_type=file.content_type,
+    )
     db.add(ContributionEvidence(
         contribution_id=item.id,
-        file_name=os.path.basename(file.filename or "evidence")[:255],
-        content_type=file.content_type,
+        file_name=safe_name,
+        content_type=canonical_mime,
         file_data=content,
         uploaded_by=user.id,
     ))
@@ -5246,11 +5563,15 @@ def download_contribution_evidence(contribution_id: int, evidence_id: int, user:
         raise HTTPException(404, "Evidence not found")
     if item.user_id != user.id and user.role not in {"admin", "core"}:
         raise HTTPException(403, "You cannot view this evidence")
-    safe_name = evidence.file_name.replace('"', "").replace("\r", "").replace("\n", "")
+    safe_name = sanitize_filename(evidence.file_name, fallback="evidence")
     return Response(
         content=evidence.file_data,
         media_type=evidence.content_type,
-        headers={"Content-Disposition": f'inline; filename="{safe_name}"', "X-Content-Type-Options": "nosniff"},
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_name}"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
@@ -5601,7 +5922,8 @@ def download_certificate(certificate_number: str, user: User = Depends(authentic
         content=certificate.certificate_pdf,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f'attachment; filename="{certificate.certificate_number}.pdf"',
+            "Content-Disposition": f'attachment; filename="{sanitize_filename(certificate.certificate_number, fallback="certificate")}.pdf"',
+            "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
         },
     )
@@ -5670,11 +5992,15 @@ def create_alumni_job(payload: dict, user: User = Depends(authenticated_user), d
     required = ["posted_by", "company", "role", "location"]
     if any(not str(payload.get(k, "")).strip() for k in required):
         raise HTTPException(400, "Poster, company, role and location are required")
+    apply_link = str(payload.get("apply_link") or "").strip()[:500]
+    if apply_link and not is_safe_external_url(apply_link):
+        raise HTTPException(400, "Job application links must use HTTPS")
     item = AlumniJobOpportunity(user_id=user.id, posted_by=user.display_name,
-        company=str(payload["company"]).strip(), role=str(payload["role"]).strip(),
-        location=str(payload["location"]).strip(), experience=str(payload.get("experience") or "Any"),
-        skills=payload.get("skills") or None, deadline=payload.get("deadline") or None,
-        apply_link=payload.get("apply_link") or None, referral=bool(payload.get("referral", False)))
+        company=str(payload["company"]).strip()[:200], role=str(payload["role"]).strip()[:180],
+        location=str(payload["location"]).strip()[:180], experience=str(payload.get("experience") or "Any")[:80],
+        skills=(str(payload.get("skills"))[:2000] if payload.get("skills") else None),
+        deadline=(str(payload.get("deadline"))[:30] if payload.get("deadline") else None),
+        apply_link=apply_link or None, referral=bool(payload.get("referral", False)))
     db.add(item); db.commit(); db.refresh(item)
     return {c.name: getattr(item, c.name) for c in item.__table__.columns}
 
@@ -5690,5 +6016,99 @@ def create_alumni_help(payload: dict, user: User = Depends(authenticated_user), 
         category=str(payload.get("category") or "Career Guidance"), message=message)
     db.add(item); db.commit(); db.refresh(item)
     return {"id": item.id, "status": item.status, "created_at": item.created_at}
+
+
+from .platform_routers import build_mentorship_router  # noqa: E402
+from .platform_routers import build_lifecycle_router  # noqa: E402
+from .platform_routers import build_admin_control_router  # noqa: E402
+from .platform_routers import build_system_control_router, get_setting_value  # noqa: E402
+from .models import SystemErrorRecord  # noqa: E402
+from starlette.responses import JSONResponse  # noqa: E402
+
+app.include_router(build_mentorship_router(authenticated_user))
+app.include_router(build_lifecycle_router(authenticated_user))
+app.include_router(build_admin_control_router(authenticated_user))
+app.include_router(build_system_control_router(authenticated_user))
+
+
+@app.middleware("http")
+async def security_and_maintenance_middleware(request: Request, call_next):
+    path = request.url.path
+    content_length = request.headers.get("content-length")
+    if content_length and path.startswith("/api/"):
+        try:
+            body_size = int(content_length)
+        except ValueError:
+            return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header"})
+        content_type = (request.headers.get("content-type") or "").lower()
+        is_multipart = "multipart/form-data" in content_type
+        max_allowed = 15 * 1024 * 1024 if (is_multipart or path in {"/api/informations", "/api/alumni/projects"} or path.startswith("/api/students")) else 2 * 1024 * 1024
+        if body_size > max_allowed:
+            return JSONResponse(status_code=413, content={"detail": "Request payload is too large"})
+
+    allow_paths = (
+        "/api/health",
+        "/api/system/maintenance",
+        "/api/system/public-config",
+        "/api/system/errors/report",
+        "/api/auth/login",
+        "/api/auth/logout",
+        "/api/auth/session",
+        "/api/auth/github/",
+        "/api/admin/system/",
+    )
+    if path.startswith("/api/") and not any(path.startswith(p) for p in allow_paths):
+        db_gen = app.dependency_overrides.get(get_db, get_db)()
+        db = next(db_gen)
+        try:
+            maint = get_setting_value(db, "maintenance")
+            if maint.get("enabled"):
+                auth = request.headers.get("authorization", "")
+                scheme, _, token = auth.partition(" ")
+                uid = api_session_user_id(token) if scheme.lower() == "bearer" else None
+                acct = db.get(User, uid) if uid else None
+                if not (acct and acct.active and acct.role == "admin" and maint.get("allow_admin_access", True)):
+                    return JSONResponse(
+                        status_code=503,
+                        content={"detail": maint.get("message") or "MAATRAM is undergoing scheduled maintenance."},
+                    )
+        except Exception:
+            pass
+        finally:
+            try:
+                next(db_gen, None)
+            except Exception:
+                db.close()
+
+    try:
+        response = await call_next(request)
+    except Exception as exc:
+        db_gen = app.dependency_overrides.get(get_db, get_db)()
+        db = next(db_gen)
+        try:
+            db.add(SystemErrorRecord(category="backend", severity="error", path=path[:255], summary=f"Unhandled {type(exc).__name__}", status="Open"))
+            db.commit()
+        except Exception:
+            db.rollback()
+        finally:
+            try:
+                next(db_gen, None)
+            except Exception:
+                db.close()
+        return JSONResponse(status_code=500, content={"detail": "An internal error occurred. The incident has been logged."})
+
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(self)")
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    if path.startswith("/api/"):
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+        )
+    if _is_production():
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
 
 

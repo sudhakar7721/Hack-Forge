@@ -1,0 +1,296 @@
+/* MAATRAM Official Admin Super Dashboard Design System */
+.super-shell {
+  --s-gold: #F4D21F;
+  --s-gold-soft: #FFE875;
+  --s-gold-deep: #D6AC00;
+  --s-ink: #15120A;
+  --s-ink-2: #2A2418;
+  --s-surface: #F7F6F2;
+  --s-card: #FFFFFF;
+  --s-border: rgb(21 18 10 / 9%);
+  --s-muted: #5B564A;
+  --s-teal: #1F7A6B;
+  --s-teal-soft: #E5F3F0;
+  --s-success: #2E7D4F;
+  --s-alert: #C8442B;
+  display: grid;
+  gap: 20px;
+}
+
+.super-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 26px 26px 44px 26px;
+  padding: 28px 32px;
+  background: linear-gradient(125deg, #15120A 0%, #241F12 52%, #184940 100%);
+  color: #FFFFFF;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  box-shadow: 0 22px 54px rgb(21 18 10 / 18%);
+}
+
+.super-hero::after {
+  content: '';
+  position: absolute;
+  right: -90px;
+  top: -110px;
+  width: 340px;
+  height: 340px;
+  border-radius: 42% 58% 60% 40% / 44% 48% 52% 56%;
+  background: radial-gradient(circle at 35% 35%, rgb(244 210 31 / 38%), rgb(31 122 107 / 14%) 65%, transparent 78%);
+  pointer-events: none;
+}
+
+.super-hero-copy {
+  position: relative;
+  z-index: 2;
+  max-width: 640px;
+}
+
+.super-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgb(244 210 31 / 16%);
+  border: 1px solid rgb(244 210 31 / 42%);
+  color: #FFE875;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+}
+
+.super-hero h2 {
+  font: 800 clamp(25px, 3vw, 36px)/1.12 var(--font-heading, sans-serif);
+  letter-spacing: -1px;
+  margin: 12px 0 8px;
+}
+
+.super-hero p {
+  color: #D7D4C9;
+  font-size: 13px;
+  margin: 0;
+  line-height: 1.6;
+}
+
+.super-hero-badge {
+  position: relative;
+  z-index: 2;
+  min-width: 190px;
+  padding: 18px 20px;
+  border-radius: 20px;
+  background: rgb(255 255 255 / 9%);
+  border: 1px solid rgb(255 255 255 / 16%);
+  backdrop-filter: blur(10px);
+  display: grid;
+  gap: 6px;
+}
+
+.super-hero-badge strong {
+  font: 800 32px var(--font-heading, sans-serif);
+  color: var(--s-gold);
+  line-height: 1;
+}
+
+.super-hero-badge span {
+  font-size: 11px;
+  color: #E2DFD5;
+}
+
+.super-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 10px;
+}
+
+.super-quick-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 15px;
+  background: var(--s-card);
+  border: 1px solid var(--s-border);
+  color: var(--s-ink);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+  box-shadow: 0 6px 18px rgb(21 18 10 / 5%);
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.super-quick-btn:hover {
+  transform: translateY(-2px);
+  border-color: var(--s-gold-deep);
+  box-shadow: 0 12px 24px rgb(21 18 10 / 9%);
+}
+
+.super-quick-icon {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 10px;
+  background: #FFF6C2;
+  color: #5C4B00;
+  display: grid;
+  place-items: center;
+}
+
+.super-approval-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.super-approval-card {
+  border: 1px solid var(--s-border);
+  background: linear-gradient(155deg, #FFFFFF, #FCFBF6);
+  border-radius: 16px;
+  padding: 15px 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.super-approval-card:hover {
+  border-color: var(--s-gold-deep);
+}
+
+.super-approval-card b {
+  display: block;
+  font: 800 22px var(--font-heading, sans-serif);
+  color: var(--s-ink);
+}
+
+.super-approval-card small {
+  font-size: 11px;
+  color: var(--s-muted);
+  font-weight: 600;
+}
+
+/* Global Command Search Bar in Topbar */
+.cmd-search-wrap {
+  position: relative;
+  flex: 1;
+  max-width: 380px;
+  margin: 0 16px;
+}
+
+.cmd-search-input {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1.5px solid #9D9686;
+  background: #FFFFFF;
+  border-radius: 999px;
+  padding: 7px 14px;
+  color: #544E42;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.cmd-search-input:focus-within {
+  border-color: #B58F00;
+  box-shadow: 0 0 0 3.5px rgb(244 210 31 / 30%);
+}
+
+.cmd-search-input input {
+  border: 0;
+  background: transparent;
+  outline: none;
+  width: 100%;
+  font-size: 13px;
+  color: #15120A;
+}
+
+.cmd-search-input input::placeholder {
+  color: #655F52;
+}
+
+.cmd-results {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  background: #FFFFFF;
+  border: 1px solid #E5E2D7;
+  border-radius: 16px;
+  padding: 10px;
+  box-shadow: 0 20px 50px rgb(21 18 10 / 16%);
+  z-index: 60;
+  max-height: 360px;
+  overflow-y: auto;
+  display: grid;
+  gap: 6px;
+}
+
+.cmd-result-item {
+  border: 0;
+  background: transparent;
+  color: #15120A;
+  text-align: left;
+  padding: 9px 11px;
+  border-radius: 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: background 140ms ease;
+}
+
+.cmd-result-item:hover {
+  background: #FFF7CC;
+}
+
+/* Grouped Collapsible Sidebar */
+.sidebar.is-collapsed {
+  width: 78px;
+}
+
+.sidebar.is-collapsed .brand > div,
+.sidebar.is-collapsed .workspace > div,
+.sidebar.is-collapsed .nav-label,
+.sidebar.is-collapsed .nav-text,
+.sidebar.is-collapsed .privacy-card > div,
+.sidebar.is-collapsed .signed-user > div {
+  display: none;
+}
+
+.main-area.is-expanded {
+  margin-left: 78px;
+}
+
+.nav-scroll {
+  overflow-y: auto;
+  flex: 1;
+  padding-right: 2px;
+  margin-bottom: 10px;
+}
+
+.collapse-toggle {
+  border: 1px solid #333;
+  background: #1C1C18;
+  color: #F4D21F;
+  border-radius: 8px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+}
+
+@media (max-width: 760px) {
+  .super-hero { flex-direction: column; align-items: flex-start; padding: 22px; }
+  .cmd-search-wrap { display: none; }
+  .sidebar.is-collapsed { width: 270px; }
+  .main-area.is-expanded { margin-left: 0; }
+  .collapse-toggle { display: none; }
+}

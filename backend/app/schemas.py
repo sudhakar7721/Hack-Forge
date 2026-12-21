@@ -5,6 +5,7 @@ from urllib.parse import urlparse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .account_utils import normalize_username
+from .security import is_safe_data_uri, is_safe_external_url, validate_password_strength
 
 
 def valid_https_url(value: str) -> bool:
@@ -285,9 +286,7 @@ class RegisterIn(BaseModel):
     @field_validator("password")
     @classmethod
     def validate_password_length(cls, value: str) -> str:
-        if len(value.encode("utf-8")) > 72:
-            raise ValueError("Password must not exceed 72 UTF-8 bytes")
-        return value
+        return validate_password_strength(value)
 
 
 class StudentIn(BaseModel):
@@ -348,6 +347,34 @@ class StudentIn(BaseModel):
     volunteering_details: str = ""
     zone_name: str = ""
     spoc_name: str = ""
+
+    @field_validator("linkedin_url", "github_url")
+    @classmethod
+    def validate_student_profile_urls(cls, value: str) -> str:
+        cleaned = (value or "").strip()
+        if cleaned and not is_safe_external_url(cleaned):
+            raise ValueError("Profile links must use HTTPS")
+        return cleaned
+
+    @field_validator("resume_url")
+    @classmethod
+    def validate_student_resume_url(cls, value: str) -> str:
+        cleaned = (value or "").strip()
+        if not cleaned:
+            return ""
+        if len(cleaned) > 6_000_000:
+            raise ValueError("Resume attachment is too large (max ~4 MB)")
+        if not (is_safe_external_url(cleaned) or is_safe_data_uri(cleaned)):
+            raise ValueError("Resume must be an HTTPS link or a valid PDF/DOC/image upload")
+        return cleaned
+
+    @field_validator("certificate_files")
+    @classmethod
+    def validate_certificate_files_size(cls, value: str) -> str:
+        cleaned = value or "[]"
+        if len(cleaned) > 12_000_000:
+            raise ValueError("Certificate attachments payload is too large")
+        return cleaned
 
 
 class AlumniIn(BaseModel):
@@ -1097,3 +1124,461 @@ class AlumniTimelineEventIn(BaseModel):
         if value.year < 1900 or value.year > 2100:
             raise ValueError("Event date must be between 1900 and 2100")
         return value
+
+
+# --- Merged from mentorship_schemas.py ---
+import re
+from datetime import date
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+MENTORSHIP_EXPERTISE_OPTIONS = (
+    "Data Analytics",
+    "Python Development",
+    "Web Development",
+    "Software Engineering",
+    "Artificial Intelligence",
+    "Career Guidance",
+    "Resume Preparation",
+    "Interview Preparation",
+    "Communication Skills",
+    "Higher Studies",
+    "Entrepreneurship",
+    "Project Guidance",
+    "Internship Guidance",
+)
+
+MENTOR_STATUSES = (
+    "Available",
+    "Active",
+    "Temporarily Unavailable",
+    "Full Capacity",
+    "Inactive",
+)
+
+HELP_REQUEST_CATEGORIES = (
+    "Academic Guidance",
+    "Career Guidance",
+    "Resume Review",
+    "Interview Preparation",
+    "Project Support",
+    "Technical Doubts",
+    "Internship Guidance",
+    "Communication Skills",
+    "Personal Development",
+    "Higher Studies Guidance",
+    "Other Approved Support",
+)
+
+MENTOR_RECOGNITION_BADGES = (
+    "Active Mentor",
+    "Student Guidance Contributor",
+    "Career Support Mentor",
+    "Technical Mentor",
+    "Project Mentor",
+    "Outstanding Community Mentor",
+)
+
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+def _clean_unique_list(values: list[str], max_item_len: int = 80) -> list[str]:
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for raw in values:
+        item = raw.strip()
+        if not item:
+            continue
+        if len(item) > max_item_len:
+            raise ValueError(f"Each item must be {max_item_len} characters or fewer")
+        key = item.casefold()
+        if key not in seen:
+            seen.add(key)
+            cleaned.append(item)
+    return cleaned
+
+
+def _validate_hhmm(value: str) -> str:
+    value = value.strip()
+    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value):
+        raise ValueError("Time must use 24-hour HH:MM format")
+    return value
+
+
+class MentorProfileIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    professional_domain: str = Field(min_length=2, max_length=150)
+    current_company: str = Field(default="", max_length=200)
+    current_designation: str = Field(default="", max_length=150)
+    years_experience: float | None = Field(default=None, ge=0, le=60)
+    technical_skills: list[str] = Field(default_factory=list, max_length=40)
+    mentorship_expertise: list[str] = Field(min_length=1, max_length=15)
+    preferred_student_domains: list[str] = Field(default_factory=list, max_length=20)
+    max_students: int = Field(default=3, ge=1, le=20)
+    available_days: list[Literal[
+        "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+    ]] = Field(default_factory=list, max_length=7)
+    available_time_slots: list[str] = Field(default_factory=list, max_length=20)
+    mentorship_mode: Literal["Online", "Offline", "Hybrid"] = "Online"
+    preferred_contact_method: Literal["In-app", "Email", "Phone", "LinkedIn"] = "In-app"
+    location: str = Field(default="", max_length=160)
+    motivation: str = Field(default="", max_length=3000)
+    mentor_status: Literal[
+        "Available", "Active", "Temporarily Unavailable", "Full Capacity", "Inactive",
+    ] = "Available"
+
+    @field_validator("technical_skills", "mentorship_expertise", "preferred_student_domains", "available_time_slots")
+    @classmethod
+    def clean_lists(cls, values: list[str]) -> list[str]:
+        return _clean_unique_list(values, 80)
+
+    @field_validator("available_days")
+    @classmethod
+    def unique_days(cls, values: list[str]) -> list[str]:
+        if len(values) != len(set(values)):
+            raise ValueError("Available days must not contain duplicates")
+        return values
+
+
+class MentorApprovalIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    approval_status: Literal["Approved", "Rejected", "Paused"]
+    approval_note: str = Field(default="", max_length=1000)
+
+
+class MentorStatusAdminIn(BaseModel):
+    mentor_status: Literal[
+        "Available", "Active", "Temporarily Unavailable", "Full Capacity", "Inactive",
+    ]
+    max_students: int | None = Field(default=None, ge=1, le=20)
+
+
+class MentorshipAssignmentIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    student_id: int = Field(ge=1)
+    mentor_profile_id: int = Field(ge=1)
+    assignment_note: str = Field(default="", max_length=2000)
+    auto_activate: bool = False
+
+
+class MentorshipReassignIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    new_mentor_profile_id: int = Field(ge=1)
+    reason: str = Field(min_length=3, max_length=2000)
+    auto_activate: bool = False
+
+
+class MentorAssignmentResponseIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    decision: Literal["Accept", "Decline", "Pause", "Complete"]
+    note: str = Field(default="", max_length=1500)
+
+
+class ReassignmentRequestIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    assignment_id: int = Field(ge=1)
+    reason: str = Field(min_length=5, max_length=2000)
+
+
+class ReassignmentReviewIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    status: Literal["Approved", "Rejected"]
+    review_note: str = Field(default="", max_length=1000)
+
+
+class LearningResourceItem(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    title: str = Field(min_length=1, max_length=180)
+    url: str = Field(min_length=1, max_length=500)
+
+    @field_validator("url")
+    @classmethod
+    def check_https(cls, value: str) -> str:
+        if not valid_https_url(value):
+            raise ValueError("Learning resource URLs must use HTTPS")
+        return value
+
+
+class LearningPlanIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    student_id: int = Field(ge=1)
+    assignment_id: int | None = Field(default=None, ge=1)
+    title: str = Field(min_length=2, max_length=180)
+    objective: str = Field(min_length=5, max_length=4000)
+    skill_domain: str = Field(default="", max_length=150)
+    recommended_technologies: list[str] = Field(default_factory=list, max_length=30)
+    learning_resources: list[LearningResourceItem] = Field(default_factory=list, max_length=30)
+    target_completion_date: date | None = None
+    mentor_notes: str = Field(default="", max_length=3000)
+    status: Literal["Draft", "Active", "In Progress", "Completed", "Paused", "Cancelled"] = "Active"
+
+    @field_validator("recommended_technologies")
+    @classmethod
+    def clean_tech(cls, values: list[str]) -> list[str]:
+        return _clean_unique_list(values, 60)
+
+
+class LearningPlanUpdateIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    title: str | None = Field(default=None, min_length=2, max_length=180)
+    objective: str | None = Field(default=None, min_length=5, max_length=4000)
+    skill_domain: str | None = Field(default=None, max_length=150)
+    recommended_technologies: list[str] | None = Field(default=None, max_length=30)
+    learning_resources: list[LearningResourceItem] | None = Field(default=None, max_length=30)
+    target_completion_date: date | None = None
+    mentor_notes: str | None = Field(default=None, max_length=3000)
+    student_notes: str | None = Field(default=None, max_length=3000)
+    status: Literal["Draft", "Active", "In Progress", "Completed", "Paused", "Cancelled"] | None = None
+
+
+class MilestoneIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    title: str = Field(min_length=2, max_length=180)
+    description: str = Field(default="", max_length=2000)
+    task_type: Literal["Milestone", "Task"] = "Milestone"
+    due_date: date | None = None
+    sort_order: int = Field(default=0, ge=0, le=500)
+
+
+class MilestoneUpdateIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    status: Literal["Pending", "In Progress", "Completed"] | None = None
+    student_submission: str | None = Field(default=None, max_length=3000)
+    mentor_feedback: str | None = Field(default=None, max_length=3000)
+
+
+class MentorshipSessionIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    assignment_id: int | None = Field(default=None, ge=1)
+    student_id: int | None = Field(default=None, ge=1)
+    title: str = Field(min_length=2, max_length=180)
+    session_date: date
+    start_time: str
+    end_time: str
+    session_mode: Literal["Online", "Offline", "Hybrid"] = "Online"
+    meeting_location_or_link: str = Field(default="", max_length=500)
+    discussion_topics: str = Field(default="", max_length=3000)
+
+    @field_validator("start_time", "end_time")
+    @classmethod
+    def check_time(cls, value: str) -> str:
+        return _validate_hhmm(value)
+
+    @field_validator("end_time")
+    @classmethod
+    def check_range(cls, value: str, info) -> str:
+        start = info.data.get("start_time")
+        if start and value <= start:
+            raise ValueError("End time must be after start time")
+        return value
+
+    @field_validator("meeting_location_or_link")
+    @classmethod
+    def check_link(cls, value: str) -> str:
+        value = value.strip()
+        if value and value.lower().startswith("http://"):
+            raise ValueError("Meeting links must use HTTPS")
+        if value and value.lower().startswith("https://") and not valid_https_url(value):
+            raise ValueError("Enter a valid HTTPS meeting URL")
+        return value
+
+
+class SessionActionIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    status: Literal["Scheduled", "Confirmed", "Completed", "Cancelled", "Rescheduled"]
+    proposed_date: date | None = None
+    proposed_start_time: str | None = None
+    proposed_end_time: str | None = None
+    meeting_location_or_link: str | None = Field(default=None, max_length=500)
+    session_notes: str | None = Field(default=None, max_length=5000)
+    follow_up_actions: str | None = Field(default=None, max_length=4000)
+    escalated: bool | None = None
+    escalation_note: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("proposed_start_time", "proposed_end_time")
+    @classmethod
+    def check_proposed_time(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        return _validate_hhmm(value)
+
+    @field_validator("meeting_location_or_link")
+    @classmethod
+    def check_action_link(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return value
+        value = value.strip()
+        if value.lower().startswith("http://"):
+            raise ValueError("Meeting links must use HTTPS")
+        if value.lower().startswith("https://") and not valid_https_url(value):
+            raise ValueError("Enter a valid HTTPS meeting URL")
+        return value
+
+
+class HelpRequestIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    title: str = Field(min_length=3, max_length=200)
+    category: Literal[
+        "Academic Guidance", "Career Guidance", "Resume Review", "Interview Preparation",
+        "Project Support", "Technical Doubts", "Internship Guidance", "Communication Skills",
+        "Personal Development", "Higher Studies Guidance", "Other Approved Support",
+    ]
+    description: str = Field(min_length=10, max_length=5000)
+    preferred_support_mode: Literal["Online", "Offline", "Hybrid", "In-app"] = "Online"
+    urgency_level: Literal["Low", "Medium", "High", "Urgent"] = "Medium"
+
+
+class HelpRequestAdminUpdateIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    status: Literal[
+        "Submitted", "Under Review", "Assigned", "In Progress",
+        "Waiting for Student", "Resolved", "Closed",
+    ] | None = None
+    assigned_mentor_user_id: int | None = Field(default=None, ge=1)
+    escalated: bool | None = None
+    resolution_note: str | None = Field(default=None, max_length=3000)
+
+
+class HelpRequestMentorResponseIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    status: Literal["In Progress", "Waiting for Student", "Resolved"]
+    resolution_note: str = Field(min_length=3, max_length=3000)
+
+
+class HelpRequestStudentFeedbackIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    student_feedback: str = Field(min_length=2, max_length=2000)
+
+
+class ThreadIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    assignment_id: int | None = Field(default=None, ge=1)
+    help_request_id: int | None = Field(default=None, ge=1)
+    subject: str = Field(min_length=2, max_length=200)
+    initial_message: str = Field(min_length=1, max_length=4000)
+    message_type: Literal[
+        "Message", "Question", "Response", "Follow-Up", "Task Update", "Session Note",
+    ] = "Question"
+
+
+class MessageIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    body: str = Field(min_length=1, max_length=4000)
+    message_type: Literal[
+        "Message", "Question", "Response", "Follow-Up", "Task Update", "Session Note",
+    ] = "Message"
+
+
+class MentorshipFeedbackIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    assignment_id: int | None = Field(default=None, ge=1)
+    session_id: int | None = Field(default=None, ge=1)
+    plan_id: int | None = Field(default=None, ge=1)
+    help_request_id: int | None = Field(default=None, ge=1)
+    ratings: dict[str, int]
+    suggestions: str = Field(default="", max_length=3000)
+    is_anonymous: bool = False
+
+    @field_validator("ratings")
+    @classmethod
+    def check_ratings(cls, values: dict[str, int]) -> dict[str, int]:
+        if not values:
+            raise ValueError("Provide at least one rating score (1-5)")
+        for key, score in values.items():
+            if not 1 <= score <= 5:
+                raise ValueError(f"Rating '{key}' must be between 1 and 5")
+        return values
+
+
+class MentorRecognitionIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    mentor_profile_id: int = Field(ge=1)
+    badge_title: Literal[
+        "Active Mentor",
+        "Student Guidance Contributor",
+        "Career Support Mentor",
+        "Technical Mentor",
+        "Project Mentor",
+        "Outstanding Community Mentor",
+    ]
+    reason: str = Field(min_length=5, max_length=2000)
+
+
+class MentorRecognitionDecisionIn(BaseModel):
+    status: Literal["Approved", "Revoked"]
+
+
+class MentorshipNotificationPreferenceIn(BaseModel):
+    assignments: bool = True
+    sessions: bool = True
+    learning_plans: bool = True
+    help_requests: bool = True
+    messages: bool = True
+    feedback: bool = True
+
+
+# --- Merged from lifecycle_schemas.py ---
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class ZoneIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    name: str = Field(min_length=2, max_length=100)
+    code: str = Field(min_length=2, max_length=30)
+    description: str = Field(default="", max_length=2000)
+    incharge_user_id: int | None = Field(default=None, ge=1)
+    status: Literal["Active", "Inactive"] = "Active"
+
+
+class ZoneUpdateIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    name: str | None = Field(default=None, min_length=2, max_length=100)
+    code: str | None = Field(default=None, min_length=2, max_length=30)
+    description: str | None = Field(default=None, max_length=2000)
+    incharge_user_id: int | None = Field(default=None, ge=1)
+    status: Literal["Active", "Inactive"] | None = None
+
+
+class ZoneMemberAssignIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    student_id: int | None = Field(default=None, ge=1)
+    alumni_id: int | None = Field(default=None, ge=1)
+    reason: str = Field(default="", max_length=1000)
+
+
+class AnchorAssignIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    student_id: int = Field(ge=1)
+    anchor_alumni_id: int = Field(ge=1)
+    reason: str = Field(default="", max_length=1000)
+
+
+class AnchorNoteIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    guidance_notes: str = Field(min_length=2, max_length=4000)
+
+
+class AnchorStatusIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    status: Literal["Active", "Inactive", "Reassignment Requested"]
+    reason: str = Field(default="", max_length=1000)
+
+
+class DataCorrectionIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    entity_type: Literal["student", "alumni"]
+    entity_id: int = Field(ge=1)
+    field_name: str = Field(min_length=2, max_length=80)
+    requested_value: str = Field(min_length=1, max_length=2000)
+    reason: str = Field(min_length=3, max_length=1500)
+
+
+class DataCorrectionReviewIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    status: Literal["Approved", "Rejected"]
+    review_note: str = Field(default="", max_length=1000)

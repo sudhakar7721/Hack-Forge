@@ -280,10 +280,46 @@ export function AlumniWelcome({ notification, onComplete, onClose }) {
   );
 }
 
-export function NotificationsPanel({ notifications, markRead, openLink }) {
+export function NotificationsPanel({ notifications, markRead, markAllRead, openLink, api }) {
+  const [prefs, setPrefs] = useState(null);
+  const [showPrefs, setShowPrefs] = useState(false);
+
+  async function togglePrefs() {
+    if (!showPrefs && !prefs && api) {
+      try { setPrefs(await api('/mentorship/notification-preferences')); } catch {}
+    }
+    setShowPrefs(v => !v);
+  }
+
+  async function updatePref(key, value) {
+    const next = { ...prefs, [key]: value };
+    setPrefs(next);
+    if (api) {
+      try { await api('/mentorship/notification-preferences', { method: 'PUT', body: JSON.stringify(next) }); } catch {}
+    }
+  }
+
+  const hasUnread = notifications.some(item => !item.read_at);
   return (
     <section className="panel lifecycle-panel">
-      <div className="panel-head"><div><h3>Your notifications</h3><p>Important updates are saved to your account.</p></div><Bell className="onboarding-mark"/></div>
+      <div className="panel-head">
+        <div><h3>Your notifications</h3><p>Important updates are saved to your account.</p></div>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          {hasUnread && markAllRead && <button type="button" className="outline-btn" onClick={markAllRead}>Mark all read</button>}
+          {api && <button type="button" className="outline-btn" onClick={togglePrefs}>Preferences</button>}
+          <Bell className="onboarding-mark"/>
+        </div>
+      </div>
+      {showPrefs && prefs && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, padding: '12px 14px', marginBottom: 14, borderRadius: 12, background: '#fafaf5', border: '1px solid #e9e6d8' }}>
+          {[['assignments', 'Assignments'], ['sessions', 'Sessions'], ['learning_plans', 'Learning Plans'], ['help_requests', 'Help Requests'], ['messages', 'Messages'], ['feedback', 'Feedback']].map(([key, label]) => (
+            <label key={key} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700 }}>
+              <input type="checkbox" checked={Boolean(prefs[key])} onChange={e => updatePref(key, e.target.checked)}/>
+              {label}
+            </label>
+          ))}
+        </div>
+      )}
       <div className="notification-list">
         {notifications.map(item => (
           <article className={`notification-item ${item.read_at ? '' : 'unread'}`} key={item.id}>

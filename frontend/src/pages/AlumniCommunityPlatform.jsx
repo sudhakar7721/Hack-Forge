@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { safeExternalUrl } from '../utils/safeUrl';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   Award, ArrowRight, ArrowUpRight, Bell, BriefcaseBusiness, Heart, Image as ImageIcon,
@@ -347,7 +348,7 @@ export default function AlumniCommunityPlatform({ api, setMessage, setError }) {
                     {item.title && <h3>{item.title}</h3>}
                     <p>{item.body}</p>
                     {item.has_media && <img className="community-post-media" src={item.media_url} alt={item.title || 'Community post image'} />}
-                    {item.external_link && <a className="community-external" href={item.external_link} target="_blank" rel="noreferrer">View external link <ArrowUpRight size={13} /></a>}
+                    {safeExternalUrl(item.external_link) && <a className="community-external" href={safeExternalUrl(item.external_link)} target="_blank" rel="noopener noreferrer">View external link <ArrowUpRight size={13} /></a>}
                     {item.can_edit && <label className="community-media-upload"><ImageIcon size={13} /> Add / replace image<input type="file" accept="image/png,image/jpeg,image/webp" onChange={event => uploadMedia(item.id, event.target.files?.[0])} /></label>}
                     <div className="community-post-owner-actions">
                       {item.can_edit && <><button type="button" onClick={() => editPost(item)}>Edit post</button><button type="button" onClick={() => deletePost(item.id)}>Delete post</button></>}
