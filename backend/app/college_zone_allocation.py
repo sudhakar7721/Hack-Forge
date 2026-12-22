@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
+from difflib import SequenceMatcher
 from itertools import combinations, product
 from typing import Any, Iterable
 
@@ -56,6 +58,46 @@ def normalize_college_name(value: str | None) -> str:
     if not value:
         return ""
     return " ".join(unicodedata.normalize("NFKC", value).split()).casefold()
+
+
+def _name_tokens(value: str) -> frozenset[str]:
+    return frozenset(re.findall(r"[a-z0-9]+", normalize_college_name(value)))
+
+
+def detect_college_name_variations(groups: dict[str, CollegeGroup]) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    ordered_groups = sorted(groups.values(), key=lambda group: (group.name.casefold(), group.key))
+    for index, left in enumerate(ordered_groups):
+        for right in ordered_groups[index + 1:]:
+            if left.key == right.key:
+                continue
+            similarity = SequenceMatcher(None, left.key, right.key).ratio()
+            if similarity < 0.88:
+                continue
+            left_tokens = _name_tokens(left.name)
+            right_tokens = _name_tokens(right.name)
+            union = left_tokens | right_tokens
+            overlap = len(left_tokens & right_tokens) / len(union) if union else 0.0
+            if overlap < 0.6:
+                continue
+            variants = []
+            for group in (left, right):
+                for name, record_count in group.names.items():
+                    variants.append({
+                        "name": name,
+                        "records": record_count,
+                        "college_key": group.key,
+                    })
+            entries.append({
+                "colleges": [left.name, right.name],
+                "college_keys": [left.key, right.key],
+                "variants": sorted(variants, key=lambda item: (item["name"].casefold(), item["name"])),
+                "similarity": round(similarity, 3),
+                "token_overlap": round(overlap, 3),
+                "review_required": True,
+                "merged_automatically": False,
+            })
+    return entries
 
 
 def _balanced_assignment(
@@ -412,6 +454,7 @@ def build_college_zone_plan(
             "total_members": load["students"] + load["alumni"],
         })
 
+    name_variations = detect_college_name_variations(groups)
     snapshot = {
         "zones": [
             {
@@ -447,6 +490,7 @@ def build_college_zone_plan(
             for link in link_rows
         ],
         "zone_assignments": sorted(zone_by_college_key.items()),
+        "name_variations": name_variations,
     }
     preview_id = hashlib.sha256(
         json.dumps(snapshot, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -467,7 +511,9 @@ def build_college_zone_plan(
         "unassigned_students": unassigned_students,
         "unassigned_alumni": unassigned_alumni,
         "unassigned_members": unassigned_students + unassigned_alumni,
+        "unassigned_colleges": len(groups) - len(zone_by_college_key),
         "conflict_count": len(conflicts),
+        "name_variation_count": len(name_variations),
     }
     payload = {
         "preview_id": preview_id,
@@ -479,6 +525,7 @@ def build_college_zone_plan(
         "zones": zone_payload,
         "unassigned_records": unassigned,
         "conflicts": conflicts,
+        "name_variations": name_variations,
         "validation_errors": validation_errors,
     }
     return CollegeZonePlan(

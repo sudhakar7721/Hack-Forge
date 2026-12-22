@@ -108,9 +108,33 @@
   margin: 4px 0 0;
 }
 
+.cza-variation-alert {
+  display: block;
+}
+
+.cza-variation-alert summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+}
+
+.cza-variation-alert ul {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding-left: 18px;
+}
+
+.cza-variation-alert li span {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+}
+
 .cza-metrics {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(158px, 1fr));
   gap: 12px;
 }
 
@@ -310,7 +334,7 @@
 
 .cza-table {
   width: 100%;
-  min-width: 760px;
+  min-width: 880px;
   border-collapse: collapse;
   text-align: left;
 }
@@ -329,6 +353,27 @@
   border-top: 1px solid var(--hairline, rgb(21 18 10 / 11%));
   color: var(--m-ink-secondary, #3a352a);
   font-size: 12px;
+}
+
+.cza-table tr.is-selected td {
+  background: var(--m-gold-soft, #fff7cc);
+}
+
+.cza-details-button {
+  border: 1px solid var(--control-border, #9d9686);
+  border-radius: 8px;
+  padding: 5px 9px;
+  background: #fff;
+  color: var(--m-ink, #15120a);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cza-details-button:hover {
+  border-color: var(--m-teal, #176357);
+  color: var(--m-teal, #176357);
 }
 
 .cza-table td:first-child {
@@ -432,6 +477,53 @@
   color: var(--m-ink-tertiary, #544e42);
   font-size: 11px;
   line-height: 1.4;
+}
+
+.cza-college-detail {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  border: 1px solid var(--m-teal-border, #8ac0b6);
+  border-radius: 13px;
+  padding: 15px;
+  background: var(--m-teal-soft, #e5f3f0);
+}
+
+.cza-college-detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cza-college-detail h4 {
+  margin: 3px 0 0;
+  font-size: 15px;
+}
+
+.cza-college-detail .cza-modal-close {
+  position: static;
+  flex: 0 0 auto;
+}
+
+.cza-college-detail p {
+  margin: 0;
+  color: var(--m-ink-secondary, #3a352a);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.cza-detail-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  color: var(--m-ink-tertiary, #544e42);
+  font-size: 11px;
+}
+
+.cza-detail-stats b {
+  color: var(--m-ink, #15120a);
+  font-size: 13px;
 }
 
 .cza-report {
@@ -638,6 +730,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .cza-spin {
-    animation-duration: 2s;
+    animation: none;
   }
 }

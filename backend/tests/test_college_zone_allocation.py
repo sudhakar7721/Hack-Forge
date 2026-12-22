@@ -1,7 +1,11 @@
 import unittest
 from types import SimpleNamespace
 
-from app.college_zone_allocation import build_college_zone_plan, normalize_college_name
+from app.college_zone_allocation import (
+    build_college_zone_plan,
+    detect_college_name_variations,
+    normalize_college_name,
+)
 
 
 def zone(zone_id, name, code, incharge_user_id):
@@ -164,6 +168,51 @@ class CollegeZoneAllocationTests(unittest.TestCase):
         self.assertTrue(any("verified in-charge" in error for error in plan.payload["validation_errors"]))
         self.assertTrue(any("8–12 colleges" in error for error in plan.payload["validation_errors"]))
         self.assertEqual(plan.zone_by_college_key, {})
+        self.assertEqual(plan.payload["summary"]["unassigned_colleges"], 7)
+
+    def test_flags_possible_name_variations_without_merging_them(self):
+        zones, admins = valid_zones_and_admins()
+        college_names = (
+            ["Loyola College, Chennai"] * 4
+            + ["Loyola College, Chennai."]
+            + [f"College {index}" for index in range(6, 12)]
+        )
+        students = [
+            SimpleNamespace(
+                id=index,
+                college=name,
+                college_name=name,
+                zone_name="",
+                zone="",
+                zone_incharge="",
+            )
+            for index, name in enumerate(college_names, start=1)
+        ]
+        plan = build_college_zone_plan(
+            students=students,
+            alumni=[],
+            alumni_zone_links=[],
+            zones=zones,
+            users=admins,
+        )
+
+        self.assertTrue(plan.payload["ready_to_apply"])
+        self.assertEqual(plan.payload["summary"]["total_colleges"], 8)
+        self.assertEqual(plan.payload["summary"]["name_variation_count"], 1)
+        variation = plan.payload["name_variations"][0]
+        self.assertEqual(
+            variation["colleges"],
+            ["Loyola College, Chennai", "Loyola College, Chennai."],
+        )
+        self.assertFalse(variation["merged_automatically"])
+        self.assertEqual(len(plan.zone_by_college_key), 8)
+
+    def test_name_variation_detection_ignores_unrelated_colleges(self):
+        groups = {
+            name: SimpleNamespace(key=name, name=name, names={name: 1})
+            for name in ("Loyola College, Chennai", "Government Arts College, Salem")
+        }
+        self.assertEqual(detect_college_name_variations(groups), [])
 
 
 if __name__ == "__main__":

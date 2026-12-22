@@ -2188,6 +2188,7 @@ from .models import (
     AlumniAnchorAssignment,
     AlumniZoneLink,
     AnchorAssignmentHistory,
+    BackupMetadata,
     DataCorrectionRequest,
     LifecycleAuditLog,
     MaatramZone,
@@ -2924,15 +2925,119 @@ def build_lifecycle_router(authenticated_user: Callable[..., User]) -> APIRouter
         )
         return plan, students, alumni_rows, alumni_links, zones, users
 
+    def _require_allocation_admin(user: User) -> None:
+        if user.role != "admin":
+            raise HTTPException(403, "Only administrators can access college zone allocation")
+
+    def _allocation_payload(user: User, db: Session) -> dict[str, Any]:
+        _require_allocation_admin(user)
+        plan, *_ = load_college_zone_plan(db)
+        return plan.payload
+
     @router.get("/admin/college-zone-allocation/preview")
     def preview_college_zone_allocation(
         user: User = Depends(authenticated_user),
         db: Session = Depends(get_db),
     ):
-        if user.role != "admin":
-            raise HTTPException(403, "Only administrators can preview college zone allocation")
-        plan, *_ = load_college_zone_plan(db)
-        return plan.payload
+        return _allocation_payload(user, db)
+
+    @router.get("/admin/college-zone-allocation/summary")
+    def college_zone_allocation_summary(
+        user: User = Depends(authenticated_user),
+        db: Session = Depends(get_db),
+    ):
+        payload = _allocation_payload(user, db)
+        return {
+            "preview_id": payload["preview_id"],
+            "generated_at": payload["generated_at"],
+            "summary": payload["summary"],
+            "colleges": [
+                {
+                    "college": item["college"],
+                    "students": item["students"],
+                    "alumni": item["alumni"],
+                    "total_members": item["total_members"],
+                    "current_zone": item["current_zone"],
+                    "assigned_zone": item["assigned_zone"],
+                }
+                for item in payload["colleges"]
+            ],
+            "zones": payload["zones"],
+        }
+
+    @router.get("/admin/college-zone-allocation/proposal")
+    def college_zone_allocation_proposal(
+        user: User = Depends(authenticated_user),
+        db: Session = Depends(get_db),
+    ):
+        payload = _allocation_payload(user, db)
+        return {
+            "preview_id": payload["preview_id"],
+            "ready_to_apply": payload["ready_to_apply"],
+            "proposed_assignments": [
+                {
+                    "college": item["college"],
+                    "zone_id": item["zone_id"],
+                    "zone": item["assigned_zone"],
+                    "zone_incharge": item["zone_incharge"],
+                }
+                for item in payload["colleges"]
+            ],
+            "zones": payload["zones"],
+        }
+
+    @router.get("/admin/college-zone-allocation/validation")
+    def college_zone_allocation_validation(
+        user: User = Depends(authenticated_user),
+        db: Session = Depends(get_db),
+    ):
+        payload = _allocation_payload(user, db)
+        return {
+            "preview_id": payload["preview_id"],
+            "ready_to_apply": payload["ready_to_apply"],
+            "validation_errors": payload["validation_errors"],
+            "conflicts": payload["conflicts"],
+            "unassigned_records": payload["unassigned_records"],
+            "name_variations": payload["name_variations"],
+        }
+
+    @router.get("/admin/college-zone-allocation/result")
+    def college_zone_allocation_result(
+        user: User = Depends(authenticated_user),
+        db: Session = Depends(get_db),
+    ):
+        _require_allocation_admin(user)
+        record = db.scalar(
+            select(LifecycleAuditLog)
+            .where(LifecycleAuditLog.action == "college_zone_allocation_applied")
+            .order_by(LifecycleAuditLog.created_at.desc(), LifecycleAuditLog.id.desc())
+        )
+        if not record:
+            return {"applied": False, "message": "No approved college zone allocation has been applied."}
+        details = record.details or {}
+        actor = db.get(User, record.actor_user_id)
+        backup = None
+        if details.get("backup_id"):
+            metadata = db.get(BackupMetadata, details["backup_id"])
+            if metadata:
+                backup = {
+                    "status": metadata.status,
+                    "backup_id": metadata.id,
+                    "file_name": metadata.file_name,
+                    "size_bytes": metadata.size_bytes,
+                    "sha256_checksum": metadata.sha256_checksum,
+                }
+        return {
+            "applied": True,
+            "preview_id": details.get("preview_id"),
+            "total_colleges_assigned": details.get("colleges"),
+            "students_updated": details.get("students_updated"),
+            "alumni_updated": details.get("alumni_updated"),
+            "reason": details.get("reason"),
+            "actor": actor.display_name if actor else None,
+            "applied_at": record.created_at.isoformat() if record.created_at else None,
+            "backup": backup,
+        }
 
     @router.post("/admin/college-zone-allocation/apply")
     def apply_college_zone_allocation(
@@ -2940,8 +3045,7 @@ def build_lifecycle_router(authenticated_user: Callable[..., User]) -> APIRouter
         user: User = Depends(authenticated_user),
         db: Session = Depends(get_db),
     ):
-        if user.role != "admin":
-            raise HTTPException(403, "Only administrators can apply college zone allocation")
+        _require_allocation_admin(user)
         if not data.confirmed:
             raise HTTPException(400, "Explicit administrator confirmation is required")
 
@@ -4235,7 +4339,8 @@ from .models import (
 )
 
 APP_START_TIME = time.time()
-BACKUP_DIR = Path(__file__).resolve().parents[1] / "backups"
+_configured_backup_dir = Path(os.getenv("MAATRAM_BACKUP_DIR") or str(Path.home() / "maatram-backups")).expanduser()
+BACKUP_DIR = (_configured_backup_dir if _configured_backup_dir.is_absolute() else Path.home() / _configured_backup_dir).resolve()
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 SAFE_ROLES = {"student", "alumni", "admin", "core"}
 

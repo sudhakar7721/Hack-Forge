@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
+  ArrowUpDown,
   Building2,
   CheckCircle2,
   ChevronDown,
@@ -31,14 +32,20 @@ export default function CollegeZoneAllocation({ api, setError, setMessage }) {
   const [applying, setApplying] = useState(false);
   const [search, setSearch] = useState('');
   const [zoneFilter, setZoneFilter] = useState('');
+  const [sortBy, setSortBy] = useState('name');
   const [showConfirmation, setShowConfirmation] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  const [pageError, setPageError] = useState('');
+  const [appliedResult, setAppliedResult] = useState(null);
+  const [selectedCollege, setSelectedCollege] = useState('');
 
   async function loadPreview() {
     setLoading(true);
+    setPageError('');
     try {
       setPreview(await api('/admin/college-zone-allocation/preview'));
     } catch (error) {
+      setPageError(error.message);
       setError(error.message);
     } finally {
       setLoading(false);
@@ -51,16 +58,22 @@ export default function CollegeZoneAllocation({ api, setError, setMessage }) {
 
   const colleges = useMemo(() => {
     const term = search.trim().toLocaleLowerCase();
-    return (preview?.colleges || []).filter(college => {
+    const filtered = (preview?.colleges || []).filter(college => {
       const matchesSearch = !term || college.college.toLocaleLowerCase().includes(term);
       const matchesZone = !zoneFilter || college.assigned_zone === zoneFilter;
       return matchesSearch && matchesZone;
     });
-  }, [preview, search, zoneFilter]);
+    const sorted = [...filtered];
+    if (sortBy === 'members_desc') sorted.sort((a, b) => b.total_members - a.total_members || a.college.localeCompare(b.college));
+    if (sortBy === 'members_asc') sorted.sort((a, b) => a.total_members - b.total_members || a.college.localeCompare(b.college));
+    if (sortBy === 'name') sorted.sort((a, b) => a.college.localeCompare(b.college));
+    return sorted;
+  }, [preview, search, zoneFilter, sortBy]);
 
   async function applyApprovedAllocation() {
-    if (!confirmed || !preview?.preview_id) return;
+    if (!confirmed || !preview?.preview_id || applying) return;
     setApplying(true);
+    setPageError('');
     try {
       const result = await api('/admin/college-zone-allocation/apply', {
         method: 'POST',
@@ -70,11 +83,13 @@ export default function CollegeZoneAllocation({ api, setError, setMessage }) {
           reason: 'Reviewed and approved in College Zone Allocation',
         }),
       });
-      setPreview(result);
+      setAppliedResult(result);
       setShowConfirmation(false);
       setConfirmed(false);
       setMessage('College-wise zone allocation applied after backup and integrity checks.');
+      await loadPreview();
     } catch (error) {
+      setPageError(error.message);
       setError(error.message);
     } finally {
       setApplying(false);
@@ -84,6 +99,10 @@ export default function CollegeZoneAllocation({ api, setError, setMessage }) {
   const summary = preview?.summary || {};
   const unassigned = preview?.unassigned_records || [];
   const conflicts = preview?.conflicts || [];
+  const nameVariations = preview?.name_variations || [];
+  const applied = appliedResult || (preview?.applied ? preview : null);
+  const selectedCollegeDetails = (preview?.colleges || []).find(college => college.college === selectedCollege);
+  const selectedCollegeVariations = nameVariations.filter(variation => variation.colleges.includes(selectedCollege));
 
   return (
     <section className="cza-page">
@@ -95,19 +114,26 @@ export default function CollegeZoneAllocation({ api, setError, setMessage }) {
         </div>
         <button type="button" className="cza-refresh" onClick={loadPreview} disabled={loading || applying}>
           <RefreshCw size={15} className={loading ? 'cza-spin' : ''} />
-          Refresh preview
+          Generate / refresh proposal
         </button>
       </div>
 
       <div className="cza-safety-note" role="status">
         <ShieldCheck size={18} />
-        <span><b>Preview only.</b> No assignments change until an administrator reviews and confirms this exact proposal.</span>
+        <span><b>Preview only.</b> Nothing changes until an administrator reviews this exact proposal and approves it. A full backup is created outside the repository before any write.</span>
       </div>
 
-      {preview?.applied && (
+      {applied && (
         <div className="cza-success-note" role="status">
           <CheckCircle2 size={18} />
-          <span>Allocation applied and verified. Backup: <b>{preview.backup?.file_name || 'completed'}</b></span>
+          <span>Allocation applied and verified. Backup: <b>{applied.backup?.file_name || 'completed'}</b></span>
+        </div>
+      )}
+
+      {pageError && (
+        <div className="cza-alert cza-alert-error" role="alert">
+          <AlertTriangle size={18} />
+          <div><b>Unable to complete the request</b><p>{pageError}</p></div>
         </div>
       )}
 
@@ -116,11 +142,13 @@ export default function CollegeZoneAllocation({ api, setError, setMessage }) {
       ) : preview ? (
         <>
           <div className="cza-metrics">
-            <Metric icon={Building2} label="Colleges" value={summary.total_colleges} note={`${summary.assignable_colleges || 0} in this proposal`} />
-            <Metric icon={GraduationCap} label="Students" value={summary.total_students} note={`${summary.assignable_students || 0} assigned by college`} />
-            <Metric icon={Users} label="Alumni" value={summary.total_alumni} note={`${summary.assignable_alumni || 0} linked to a college`} />
-            <Metric icon={Users} label="Total members" value={summary.total_members} note={`${summary.unassigned_members || 0} need college information`} />
-            <Metric icon={ShieldCheck} label="Existing zones" value={summary.total_zones} note="Verified in-charge accounts preserved" />
+            <Metric icon={Building2} label="Total colleges" value={summary.total_colleges} note={`${summary.assignable_colleges || 0} in this proposal`} />
+            <Metric icon={GraduationCap} label="Total students" value={summary.total_students} note={`${summary.assignable_students || 0} assigned by college`} />
+            <Metric icon={Users} label="Total alumni" value={summary.total_alumni} note={`${summary.assignable_alumni || 0} linked to a college`} />
+            <Metric icon={Users} label="Total members" value={summary.total_members} note="Students + alumni" />
+            <Metric icon={ShieldCheck} label="Total zones" value={summary.total_zones} note="Verified in-charges preserved" />
+            <Metric icon={Building2} label="Unassigned colleges" value={summary.unassigned_colleges} note="No safe zone proposal available" />
+            <Metric icon={AlertTriangle} label="Assignment conflicts" value={summary.conflict_count} note="Existing records need review" />
           </div>
 
           {preview.validation_errors?.length > 0 && (
@@ -138,6 +166,23 @@ export default function CollegeZoneAllocation({ api, setError, setMessage }) {
                 <p>College information is missing or cannot be verified. No zone will be guessed for these records.</p>
               </div>
             </div>
+          )}
+
+          {nameVariations.length > 0 && (
+            <details className="cza-alert cza-alert-warning cza-variation-alert">
+              <summary><AlertTriangle size={18} /><b>{nameVariations.length} possible college name variation(s) need review</b></summary>
+              <div>
+                <p>Names are shown for admin review only. Similar names were not merged automatically.</p>
+                <ul>
+                  {nameVariations.map(variation => (
+                    <li key={variation.college_keys.join('|')}>
+                      <b>{variation.colleges.join(' / ')}</b>
+                      <span>{variation.variants.map(item => `${item.name} (${item.records})`).join(' · ')}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </details>
           )}
 
           <section className="cza-section">
@@ -179,7 +224,7 @@ export default function CollegeZoneAllocation({ api, setError, setMessage }) {
               <div className="cza-filters">
                 <label className="cza-search">
                   <Search size={16} />
-                  <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search colleges" />
+                  <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search colleges" aria-label="Search colleges by name" />
                 </label>
                 <label className="cza-zone-select">
                   <select value={zoneFilter} onChange={event => setZoneFilter(event.target.value)} aria-label="Filter by proposed zone">
@@ -187,6 +232,14 @@ export default function CollegeZoneAllocation({ api, setError, setMessage }) {
                     {(preview.zones || []).map(zone => <option key={zone.id} value={zone.name}>{zone.name}</option>)}
                   </select>
                   <ChevronDown size={15} />
+                </label>
+                <label className="cza-zone-select">
+                  <select value={sortBy} onChange={event => setSortBy(event.target.value)} aria-label="Sort colleges">
+                    <option value="name">Sort: name</option>
+                    <option value="members_desc">Members: high → low</option>
+                    <option value="members_asc">Members: low → high</option>
+                  </select>
+                  <ArrowUpDown size={15} />
                 </label>
               </div>
             </div>
@@ -200,25 +253,48 @@ export default function CollegeZoneAllocation({ api, setError, setMessage }) {
                     <th>Total members</th>
                     <th>Assigned zone</th>
                     <th>Zone in-charge</th>
+                    <th>Details</th>
                   </tr>
                 </thead>
                 <tbody>
                   {colleges.map(college => (
-                    <tr key={college.college}>
+                    <tr key={college.college} className={selectedCollege === college.college ? 'is-selected' : ''}>
                       <td><b>{college.college}</b>{college.conflicts?.length > 0 && <small className="cza-row-warning">Existing assignment conflict</small>}</td>
                       <td>{college.students}</td>
                       <td>{college.alumni}</td>
                       <td><b>{college.total_members}</b></td>
                       <td><span className="cza-current-zone">{college.current_zone}</span><span className="cza-arrow"> → </span><span className="cza-proposed-zone">{college.assigned_zone}</span></td>
                       <td>{college.zone_incharge || '—'}</td>
+                      <td><button type="button" className="cza-details-button" onClick={() => setSelectedCollege(selectedCollege === college.college ? '' : college.college)}>View</button></td>
                     </tr>
                   ))}
-                  {colleges.length === 0 && <tr><td className="cza-empty" colSpan="6">No colleges match these filters.</td></tr>}
+                  {colleges.length === 0 && <tr><td className="cza-empty" colSpan="7">No colleges match these filters.</td></tr>}
                 </tbody>
               </table>
             </div>
             {preview.colleges?.length > 0 && (
               <p className="cza-table-footnote">Showing {colleges.length} of {preview.colleges.length} colleges · current assignment → proposed assignment</p>
+            )}
+
+            {selectedCollegeDetails && (
+              <section className="cza-college-detail" aria-label={`Details for ${selectedCollegeDetails.college}`}>
+                <div className="cza-college-detail-head">
+                  <div>
+                    <span className="cza-eyebrow">COLLEGE DETAILS</span>
+                    <h4>{selectedCollegeDetails.college}</h4>
+                  </div>
+                  <button type="button" className="cza-modal-close" onClick={() => setSelectedCollege('')} aria-label="Close college details"><X size={18} /></button>
+                </div>
+                <div className="cza-detail-stats">
+                  <span><b>{selectedCollegeDetails.students}</b> students</span>
+                  <span><b>{selectedCollegeDetails.alumni}</b> alumni</span>
+                  <span><b>{selectedCollegeDetails.total_members}</b> total members</span>
+                </div>
+                <p>Current zone: <b>{selectedCollegeDetails.current_zone}</b> · Proposed zone: <b>{selectedCollegeDetails.assigned_zone}</b> · In-charge: <b>{selectedCollegeDetails.zone_incharge || '—'}</b></p>
+                <p>Current zone records: <b>{selectedCollegeDetails.current_zones?.join(', ') || 'None'}</b></p>
+                <p>Conflicts: <b>{selectedCollegeDetails.conflicts?.join(', ') || 'None'}</b></p>
+                <p>Name variations: <b>{selectedCollegeVariations.length ? selectedCollegeVariations.map(variation => variation.colleges.join(' / ')).join('; ') : 'None detected'}</b></p>
+              </section>
             )}
           </section>
 
@@ -247,28 +323,28 @@ export default function CollegeZoneAllocation({ api, setError, setMessage }) {
             </details>
           </div>
 
-          {preview.assignment_report && (
+          {applied?.assignment_report && (
             <section className="cza-report">
               <div><CheckCircle2 size={20} /><div><span className="cza-eyebrow">FINAL ASSIGNMENT REPORT</span><h3>Database verification passed</h3></div></div>
-              <p>{preview.assignment_report.total_colleges_assigned} colleges · {preview.assignment_report.total_students_assigned} students · {preview.assignment_report.total_alumni_assigned} alumni assigned</p>
+              <p>{applied.assignment_report.total_colleges_assigned} colleges · {applied.assignment_report.total_students_assigned} students · {applied.assignment_report.total_alumni_assigned} alumni assigned</p>
               <div className="cza-check-list">
-                {Object.entries(preview.assignment_report.integrity_checks || {}).map(([check, passed]) => (
+                {Object.entries(applied.assignment_report.integrity_checks || {}).map(([check, passed]) => (
                   <span key={check} className={passed ? 'is-passed' : 'is-failed'}><CheckCircle2 size={14} /> {check.replaceAll('_', ' ')}</span>
                 ))}
               </div>
-              <small>Backup status: {preview.backup?.status || 'unknown'} · {preview.backup?.file_name || ''}</small>
+              <small>Backup status: {applied.backup?.status || 'unknown'} · {applied.backup?.file_name || ''}</small>
             </section>
           )}
 
           <div className="cza-approve-row">
-            <p>{preview.ready_to_apply ? 'Review the zone proposals and unresolved records before approving.' : 'Resolve the blocking validation errors before applying.'}</p>
+            <p>{appliedResult ? 'This approved allocation has been applied. Refresh the proposal only if you intend to review a new allocation.' : preview.ready_to_apply ? 'Review the zone proposals and unresolved records before approving.' : 'Resolve the blocking validation errors before applying.'}</p>
             <button
               type="button"
               className="cza-approve-button"
-              disabled={!preview.ready_to_apply || preview.applied || applying || loading}
+              disabled={!preview.ready_to_apply || Boolean(appliedResult) || preview.applied || applying || loading}
               onClick={() => { setConfirmed(false); setShowConfirmation(true); }}
             >
-              {preview.applied ? <><CheckCircle2 size={16} /> Allocation applied</> : 'Review and approve'}
+              {appliedResult ? <><CheckCircle2 size={16} /> Allocation applied</> : 'Review and approve'}
             </button>
           </div>
         </>
@@ -298,8 +374,9 @@ export default function CollegeZoneAllocation({ api, setError, setMessage }) {
               <span className="cza-modal-icon"><ShieldCheck size={22} /></span>
               <span className="cza-eyebrow">ADMIN APPROVAL REQUIRED</span>
               <h3 id="cza-confirm-title">Apply this allocation?</h3>
-              <p>A full application backup will be created first. Then the approved college and member zone fields will be updated inside a database transaction.</p>
+              <p>A complete application backup will be created outside the repository first. Then the approved college and member zone fields will be updated inside a database transaction.</p>
               {unassigned.length > 0 && <p className="cza-modal-warning">{unassigned.length} records with missing or unverifiable college data will not be changed.</p>}
+              {nameVariations.length > 0 && <p className="cza-modal-warning">{nameVariations.length} possible name variation(s) were left unmerged for manual review.</p>}
               <label className="cza-confirm-check">
                 <input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
                 <span>I reviewed the proposal and authorize these assignments.</span>
