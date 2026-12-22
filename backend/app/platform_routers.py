@@ -2173,14 +2173,16 @@ import io
 import re
 from collections import Counter
 from datetime import datetime
+from types import SimpleNamespace
 from typing import Any, Callable
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from .college_zone_allocation import build_college_zone_plan
 from .database import get_db
 from .models import (
     AlumniAnchorAssignment,
@@ -2197,6 +2199,7 @@ from .schemas import (
     AnchorStatusIn,
     DataCorrectionIn,
     DataCorrectionReviewIn,
+    CollegeZoneAllocationApplyIn,
     ZoneIn,
     ZoneMemberAssignIn,
     ZoneUpdateIn,
@@ -2859,6 +2862,349 @@ def build_lifecycle_router(authenticated_user: Callable[..., User]) -> APIRouter
             "zones": [_zone_stats(z, db) for z in zones],
             "unregistered_student_zones": existing_student_zones,
         }
+
+    def load_college_zone_plan(db: Session, *, lock_rows: bool = False):
+        student_query = select(
+            Student.id,
+            Student.user_id,
+            Student.college,
+            Student.college_name,
+            Student.zone_name,
+            Student.zone,
+            Student.zone_incharge,
+        ).order_by(Student.id)
+        alumni_query = select(Alumni.id, Alumni.student_id, Alumni.user_id).order_by(Alumni.id)
+        link_query = select(
+            AlumniZoneLink.id,
+            AlumniZoneLink.alumni_id,
+            AlumniZoneLink.zone_id,
+        ).order_by(AlumniZoneLink.alumni_id, AlumniZoneLink.id)
+        zone_query = select(MaatramZone).order_by(MaatramZone.id)
+        if lock_rows:
+            student_query = student_query.with_for_update()
+            alumni_query = alumni_query.with_for_update()
+            link_query = link_query.with_for_update()
+            zone_query = zone_query.with_for_update()
+
+        students = [
+            SimpleNamespace(**dict(row))
+            for row in db.execute(student_query).mappings().all()
+        ]
+        alumni_rows = [
+            SimpleNamespace(**dict(row))
+            for row in db.execute(alumni_query).mappings().all()
+        ]
+        alumni_links = [
+            SimpleNamespace(**dict(row))
+            for row in db.execute(link_query).mappings().all()
+        ]
+        zones = db.scalars(zone_query).all()
+        incharge_ids = {zone.incharge_user_id for zone in zones if zone.incharge_user_id}
+        users = []
+        if incharge_ids:
+            user_query = select(
+                User.id,
+                User.username,
+                User.display_name,
+                User.role,
+                User.active,
+            ).where(User.id.in_(incharge_ids)).order_by(User.id)
+            if lock_rows:
+                user_query = user_query.with_for_update()
+            users = [
+                SimpleNamespace(**dict(row))
+                for row in db.execute(user_query).mappings().all()
+            ]
+        plan = build_college_zone_plan(
+            students=students,
+            alumni=alumni_rows,
+            alumni_zone_links=alumni_links,
+            zones=zones,
+            users=users,
+        )
+        return plan, students, alumni_rows, alumni_links, zones, users
+
+    @router.get("/admin/college-zone-allocation/preview")
+    def preview_college_zone_allocation(
+        user: User = Depends(authenticated_user),
+        db: Session = Depends(get_db),
+    ):
+        if user.role != "admin":
+            raise HTTPException(403, "Only administrators can preview college zone allocation")
+        plan, *_ = load_college_zone_plan(db)
+        return plan.payload
+
+    @router.post("/admin/college-zone-allocation/apply")
+    def apply_college_zone_allocation(
+        data: CollegeZoneAllocationApplyIn,
+        user: User = Depends(authenticated_user),
+        db: Session = Depends(get_db),
+    ):
+        if user.role != "admin":
+            raise HTTPException(403, "Only administrators can apply college zone allocation")
+        if not data.confirmed:
+            raise HTTPException(400, "Explicit administrator confirmation is required")
+
+        initial_plan, *_ = load_college_zone_plan(db)
+        if not initial_plan.payload["ready_to_apply"]:
+            raise HTTPException(
+                409,
+                detail={
+                    "message": "The current database state cannot be safely allocated.",
+                    "validation_errors": initial_plan.payload["validation_errors"],
+                },
+            )
+        if initial_plan.payload["preview_id"] != data.preview_id:
+            raise HTTPException(409, "The data changed after preview. Refresh the allocation before approving.")
+
+        backup = _create_json_backup(db, user, "college_zone_preassignment")
+        db.commit()
+
+        with db.begin():
+            plan, students, alumni_rows, alumni_links, zones, users = load_college_zone_plan(
+                db,
+                lock_rows=True,
+            )
+            if not plan.payload["ready_to_apply"]:
+                raise HTTPException(
+                    409,
+                    detail={
+                        "message": "The current database state cannot be safely allocated.",
+                        "validation_errors": plan.payload["validation_errors"],
+                    },
+                )
+            if plan.payload["preview_id"] != data.preview_id:
+                raise HTTPException(
+                    409,
+                    "The data changed after the backup was created. No assignments were applied; refresh the preview.",
+                )
+
+            students_by_id = {student.id: student for student in students}
+            alumni_by_id = {row.id: row for row in alumni_rows}
+            links_by_alumni_id: dict[int, list[Any]] = {}
+            for link in alumni_links:
+                links_by_alumni_id.setdefault(link.alumni_id, []).append(link)
+            users_by_id = {account.id: account for account in users}
+            updated_students = 0
+            updated_alumni = 0
+            assigned_student_ids: set[int] = set()
+            assigned_alumni_ids: set[int] = set()
+
+            for college_key, group in plan.groups_by_key.items():
+                zone_id = plan.zone_by_college_key[college_key]
+                zone = plan.zones_by_id[zone_id]
+                incharge = users_by_id[zone.incharge_user_id]
+                for student_id in group.student_ids:
+                    student = students_by_id[student_id]
+                    assigned_student_ids.add(student_id)
+                    if (
+                        student.zone_name == zone.name
+                        and student.zone == zone.name
+                        and student.zone_incharge == incharge.display_name
+                    ):
+                        continue
+                    db.execute(
+                        update(Student)
+                        .where(Student.id == student_id)
+                        .values(
+                            zone_name=zone.name,
+                            zone=zone.name,
+                            zone_incharge=incharge.display_name,
+                        )
+                    )
+                    db.add(ZoneAssignmentHistory(
+                        zone_id=zone.id,
+                        member_user_id=student.user_id,
+                        student_id=student.id,
+                        member_role="student",
+                        previous_zone_name=student.zone_name or None,
+                        new_zone_name=zone.name,
+                        action="assigned" if not student.zone_name else "reassigned",
+                        reason=data.reason or "Approved college-wise zone allocation",
+                        actor_user_id=user.id,
+                    ))
+                    updated_students += 1
+
+                for alumni_id in group.alumni_ids:
+                    alumni_row = alumni_by_id[alumni_id]
+                    assigned_alumni_ids.add(alumni_id)
+                    existing_links = links_by_alumni_id.get(alumni_id, [])
+                    if len(existing_links) > 1:
+                        raise HTTPException(
+                            409,
+                            f"Alumni record {alumni_id} has multiple zone links; no assignments were applied.",
+                        )
+                    if existing_links:
+                        link = existing_links[0]
+                        if link.zone_id == zone.id:
+                            continue
+                        old_zone = plan.zones_by_id.get(link.zone_id)
+                        db.execute(
+                            update(AlumniZoneLink)
+                            .where(AlumniZoneLink.id == link.id)
+                            .values(zone_id=zone.id, assigned_by=user.id)
+                        )
+                        previous_zone_name = old_zone.name if old_zone else None
+                        action = "reassigned"
+                    else:
+                        db.add(AlumniZoneLink(
+                            alumni_id=alumni_id,
+                            zone_id=zone.id,
+                            assigned_by=user.id,
+                        ))
+                        previous_zone_name = None
+                        action = "assigned"
+                    db.add(ZoneAssignmentHistory(
+                        zone_id=zone.id,
+                        member_user_id=alumni_row.user_id,
+                        alumni_id=alumni_id,
+                        member_role="alumni",
+                        previous_zone_name=previous_zone_name,
+                        new_zone_name=zone.name,
+                        action=action,
+                        reason=data.reason or "Approved college-wise zone allocation",
+                        actor_user_id=user.id,
+                    ))
+                    updated_alumni += 1
+
+            db.flush()
+            verified_plan, verified_students, _, verified_links, verified_zones, _ = (
+                load_college_zone_plan(db, lock_rows=True)
+            )
+            verified_students_by_id = {student.id: student for student in verified_students}
+            verified_links_by_alumni_id: dict[int, list[Any]] = {}
+            for link in verified_links:
+                verified_links_by_alumni_id.setdefault(link.alumni_id, []).append(link)
+
+            college_members_match = (
+                verified_plan.zone_by_college_key == plan.zone_by_college_key
+                and all(
+                    group.current_zones == {verified_plan.zones_by_id[verified_plan.zone_by_college_key[key]].name}
+                    for key, group in verified_plan.groups_by_key.items()
+                )
+            )
+            student_zone_fields_match = all(
+                verified_students_by_id[student_id].zone_name
+                == verified_students_by_id[student_id].zone
+                == verified_plan.zones_by_id[plan.zone_by_college_key[key]].name
+                for key, group in verified_plan.groups_by_key.items()
+                for student_id in group.student_ids
+            )
+            alumni_zone_links_match = all(
+                len(verified_links_by_alumni_id.get(alumni_id, [])) == 1
+                and verified_links_by_alumni_id[alumni_id][0].zone_id
+                == plan.zone_by_college_key[key]
+                for key, group in verified_plan.groups_by_key.items()
+                for alumni_id in group.alumni_ids
+            )
+            no_duplicate_alumni_links = all(
+                len(links) <= 1 for links in verified_links_by_alumni_id.values()
+            )
+            expected_incharges = {
+                zone_id: zone.incharge_user_id
+                for zone_id, zone in plan.zones_by_id.items()
+            }
+            verified_incharges_preserved = all(
+                zone.id in expected_incharges
+                and zone.incharge_user_id == expected_incharges[zone.id]
+                for zone in verified_zones
+            )
+            college_counts_valid = all(
+                2 <= zone["college_count"] <= 3
+                for zone in verified_plan.payload["zones"]
+            ) and len(verified_plan.payload["zones"]) == 4
+            api_counts_match_database = True
+            zone_stats: dict[int, dict[str, Any]] = {}
+            for zone in verified_zones:
+                stats = _zone_stats(zone, db)
+                expected_students = int(
+                    db.scalar(
+                        select(func.count(Student.id)).where(Student.zone_name == zone.name)
+                    ) or 0
+                )
+                expected_alumni = int(
+                    db.scalar(
+                        select(func.count(AlumniZoneLink.id)).where(AlumniZoneLink.zone_id == zone.id)
+                    ) or 0
+                )
+                api_counts_match_database = api_counts_match_database and (
+                    stats["students_count"] == expected_students
+                    and stats["alumni_count"] == expected_alumni
+                )
+                zone_stats[zone.id] = stats
+
+            integrity_checks = {
+                "four_existing_zones_preserved": len(verified_zones) == 4,
+                "two_or_three_colleges_per_zone": college_counts_valid,
+                "college_members_share_one_zone": college_members_match,
+                "student_zone_fields_consistent": student_zone_fields_match,
+                "alumni_have_at_most_one_zone": no_duplicate_alumni_links,
+                "linked_alumni_match_college_zone": alumni_zone_links_match,
+                "verified_zone_incharges_preserved": verified_incharges_preserved,
+                "zone_api_counts_match_database": api_counts_match_database,
+            }
+            failed_checks = [name for name, passed in integrity_checks.items() if not passed]
+            if failed_checks:
+                raise HTTPException(
+                    500,
+                    detail={
+                        "message": "Post-assignment integrity verification failed; all updates were rolled back.",
+                        "failed_checks": failed_checks,
+                    },
+                )
+
+            _audit(
+                db,
+                user,
+                "college_zone_allocation_applied",
+                "college_zone_allocation",
+                None,
+                {
+                    "preview_id": data.preview_id,
+                    "colleges": len(plan.zone_by_college_key),
+                    "students_updated": updated_students,
+                    "alumni_updated": updated_alumni,
+                    "reason": data.reason,
+                    "backup_id": backup.id,
+                },
+            )
+
+            report_zones = []
+            proposed_zone_rows = {
+                row["id"]: row for row in verified_plan.payload["zones"]
+            }
+            for zone in verified_zones:
+                stats = zone_stats[zone.id]
+                proposed = proposed_zone_rows[zone.id]
+                report_zones.append({
+                    **proposed,
+                    "students": stats["students_count"],
+                    "alumni": stats["alumni_count"],
+                    "total_members": stats["active_members"],
+                })
+
+            result = verified_plan.payload
+            result["applied"] = True
+            result["zones"] = report_zones
+            result["backup"] = {
+                "status": backup.status,
+                "backup_id": backup.id,
+                "file_name": backup.file_name,
+                "size_bytes": backup.size_bytes,
+                "encrypted": backup.backup_type.endswith("_encrypted"),
+            }
+            result["assignment_report"] = {
+                "total_colleges_assigned": len(plan.zone_by_college_key),
+                "total_students_assigned": len(assigned_student_ids),
+                "total_alumni_assigned": len(assigned_alumni_ids),
+                "students_updated": updated_students,
+                "alumni_updated": updated_alumni,
+                "unassigned_records": verified_plan.payload["unassigned_records"],
+                "conflicting_records": verified_plan.payload["conflicts"],
+                "integrity_checks": integrity_checks,
+                "database_verification": "passed",
+            }
+        return result
 
     @router.post("/admin/zones", status_code=201)
     def create_zone(data: ZoneIn, user: User = Depends(authenticated_user), db: Session = Depends(get_db)):

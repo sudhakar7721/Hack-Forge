@@ -1551,6 +1551,13 @@ class ZoneMemberAssignIn(BaseModel):
     reason: str = Field(default="", max_length=1000)
 
 
+class CollegeZoneAllocationApplyIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    preview_id: str = Field(min_length=64, max_length=64, pattern=r"^[a-f0-9]{64}$")
+    confirmed: bool = False
+    reason: str = Field(default="", max_length=1000)
+
+
 class AnchorAssignIn(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     student_id: int = Field(ge=1)
