@@ -4223,6 +4223,9 @@ def build_system_control_router(authenticated_user: Callable[..., User]) -> APIR
         db.add(ConfigurationHistory(setting_key=section, previous_value=prev, new_value=next_val, reason=str(cleaned.get("_reason", "")), changed_by=user.id))
         _audit(db, user, f"system_setting_{section}_updated", "platform_setting", None, {"section": section})
         if section == "maintenance":
+            from . import main as _main_mod
+            _main_mod._MAINTENANCE_CACHE["expires_at"] = 0.0
+            _main_mod._MAINTENANCE_CACHE["value"] = None
             if next_val.get("enabled"):
                 create_system_alert(db, "maintenance_mode", "warning", "Maintenance Mode Enabled", next_val.get("message", "Maintenance active"))
             record_security_event(db, "maintenance_mode_changed", severity="warning", user_id=user.id, actor_username=user.username, details={"enabled": bool(next_val.get("enabled"))})

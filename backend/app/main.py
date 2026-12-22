@@ -248,16 +248,19 @@ def authenticated_user(
     from .models import UserSessionRecord
     th = hash_token(token)
     sess = db.scalar(select(UserSessionRecord).where(UserSessionRecord.token_hash == th))
+    now = datetime.now()
     if is_tracked or _is_production():
-        if sess is None or sess.status != "Active" or (sess.expires_at and sess.expires_at < datetime.now()):
+        if sess is None or sess.status != "Active" or (sess.expires_at and sess.expires_at < now):
             raise HTTPException(401, "Session has expired or been revoked. Please sign in again.")
-        sess.last_activity = datetime.now()
-        db.commit()
+        if not sess.last_activity or (now - sess.last_activity).total_seconds() >= 60:
+            sess.last_activity = now
+            db.commit()
     elif sess is not None:
-        if sess.status != "Active" or (sess.expires_at and sess.expires_at < datetime.now()):
+        if sess.status != "Active" or (sess.expires_at and sess.expires_at < now):
             raise HTTPException(401, "Session has been revoked. Please sign in again.")
-        sess.last_activity = datetime.now()
-        db.commit()
+        if not sess.last_activity or (now - sess.last_activity).total_seconds() >= 60:
+            sess.last_activity = now
+            db.commit()
     return user
 
 
@@ -517,21 +520,25 @@ def login(data: LoginIn, db: Session = Depends(get_db), request: Request = None)
     from .platform_routers import record_security_event
     ip = client_ip(request)
     rate_limiter.check(f"login:ip:{ip}", max_requests=20, window_seconds=60)
-    throttle_key = f"{ip}:{data.username}"
+    identifier = data.username.strip().lower()
+    throttle_key = f"{ip}:{identifier}"
     login_throttle.check_allowed(throttle_key)
 
-    user = db.scalar(select(User).where(User.username == data.username, User.active.is_(True)))
+    user = db.scalar(select(User).where(
+        or_(User.username == identifier, func.lower(User.email) == identifier),
+        User.active.is_(True),
+    ))
     password_ok = safe_verify(data.password, user.password_hash if user else DUMMY_BCRYPT_HASH)
     if not user or not password_ok:
         failures = login_throttle.record_failure(throttle_key)
         record_security_event(
             db, "login_failed",
             severity="warning" if failures < 5 else "critical",
-            actor_username=data.username, outcome="denied",
+            actor_username=identifier, outcome="denied",
             details={"ip": ip, "failure_count": failures},
         )
         db.commit()
-        raise HTTPException(401, "Username or password is incorrect")
+        raise HTTPException(401, "Email/username or password is incorrect")
     if data.role and user.role != data.role:
         record_security_event(db, "login_role_mismatch", severity="warning", user_id=user.id, actor_username=data.username, outcome="denied", details={"ip": ip})
         db.commit()
@@ -584,6 +591,153 @@ def register(data: RegisterIn, request: Request, db: Session = Depends(get_db)):
     db.refresh(user)
     return {"id": user.id, "username": user.username, "role": user.role, "display_name": user.display_name,
             "phone": user.phone, "access_token": token, "message": "Student account created successfully"}
+
+
+@app.get("/api/auth/google/status")
+def google_auth_status():
+    client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    client_secret = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+    return {"configured": bool(client_id and client_secret)}
+
+
+@app.get("/api/auth/google/login")
+def google_login(login_hint: str = Query(default="", max_length=160)):
+    client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    client_secret = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+    if not client_id or not client_secret:
+        raise HTTPException(
+            503,
+            "Google sign-in is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to backend/.env.",
+        )
+    state = secrets.token_urlsafe(32)
+    params_dict = {
+        "client_id": client_id,
+        "redirect_uri": os.getenv("GOOGLE_REDIRECT_URI", "http://localhost:8000/api/auth/google/callback"),
+        "response_type": "code",
+        "scope": "openid email profile",
+        "state": state,
+        "prompt": "select_account",
+        "access_type": "online",
+    }
+    hint = login_hint.strip().lower()
+    if hint and "@" in hint and " " not in hint:
+        params_dict["login_hint"] = hint
+    params = urlencode(params_dict)
+    response = RedirectResponse(f"https://accounts.google.com/o/oauth2/v2/auth?{params}", status_code=302)
+    response.set_cookie(
+        "google_oauth_state",
+        state,
+        httponly=True,
+        samesite="lax",
+        secure=_is_production(),
+        max_age=600,
+    )
+    return response
+
+
+@app.get("/api/auth/google/callback")
+async def google_callback(
+    request: Request,
+    code: str = Query(default=""),
+    state: str = Query(default=""),
+    error: str = Query(default=""),
+    db: Session = Depends(get_db),
+):
+    from .platform_routers import record_security_event
+    frontend_url = os.getenv("GOOGLE_FRONTEND_URL", os.getenv("GITHUB_FRONTEND_URL", "http://localhost:5173")).rstrip("/")
+    if error or not code:
+        return RedirectResponse(f"{frontend_url}/?auth_error=cancelled", status_code=302)
+
+    expected_state = request.cookies.get("google_oauth_state")
+    if not expected_state or not state or not hmac.compare_digest(state, expected_state):
+        raise HTTPException(400, "Invalid or expired Google sign-in state")
+
+    client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    client_secret = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+    if not client_id or not client_secret:
+        raise HTTPException(503, "Google sign-in is not configured")
+
+    async with httpx.AsyncClient(timeout=15) as client:
+        token_response = await client.post(
+            "https://oauth2.googleapis.com/token",
+            data={
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "code": code,
+                "grant_type": "authorization_code",
+                "redirect_uri": os.getenv("GOOGLE_REDIRECT_URI", "http://localhost:8000/api/auth/google/callback"),
+            },
+        )
+        token_response.raise_for_status()
+        access_token = token_response.json().get("access_token")
+        if not access_token:
+            raise HTTPException(401, "Google did not return an access token")
+
+        userinfo_response = await client.get(
+            "https://openidconnect.googleapis.com/v1/userinfo",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        userinfo_response.raise_for_status()
+        profile = userinfo_response.json()
+
+    email = str(profile.get("email") or "").strip().lower()
+    email_verified = bool(profile.get("email_verified"))
+    if not email or not email_verified:
+        record_security_event(db, "google_login_unverified", severity="warning", actor_username=email[:100], outcome="denied")
+        db.commit()
+        response = RedirectResponse(f"{frontend_url}/?auth_error=unverified", status_code=302)
+        response.delete_cookie("google_oauth_state")
+        return response
+
+    user = db.scalar(select(User).where(func.lower(User.email) == email))
+    if not user:
+        record_security_event(db, "google_login_unregistered", severity="warning", actor_username=email[:100], outcome="denied")
+        db.commit()
+        response = RedirectResponse(f"{frontend_url}/?auth_error=unregistered", status_code=302)
+        response.delete_cookie("google_oauth_state")
+        return response
+    if not user.active:
+        record_security_event(db, "google_login_inactive", severity="warning", user_id=user.id, actor_username=user.username, outcome="denied")
+        db.commit()
+        response = RedirectResponse(f"{frontend_url}/?auth_error=inactive", status_code=302)
+        response.delete_cookie("google_oauth_state")
+        return response
+
+    record_security_event(db, "google_login_success", severity="info", user_id=user.id, actor_username=user.username, outcome="success")
+    db.commit()
+    response = RedirectResponse(frontend_url, status_code=302)
+    response.set_cookie(
+        "google_session",
+        github_session_token(user),
+        httponly=True,
+        samesite="lax",
+        secure=_is_production(),
+        max_age=60 * 60 * 8,
+    )
+    response.delete_cookie("google_oauth_state")
+    return response
+
+
+@app.get("/api/auth/google/session")
+def google_session(request: Request, db: Session = Depends(get_db)) -> dict | None:
+    session = read_github_session(request.cookies.get("google_session"))
+    if not session:
+        return None
+    user = db.get(User, session["id"])
+    if not user or not user.active:
+        return None
+    ua = request.headers.get("user-agent") or "google-oauth"
+    token = create_tracked_session(user, db, user_agent=ua)
+    db.commit()
+    return {
+        "id": user.id,
+        "username": user.username,
+        "role": user.role,
+        "display_name": user.display_name,
+        "phone": user.phone,
+        "access_token": token,
+        "message": "Google sign-in successful",
+    }
 
 
 @app.get("/api/auth/github/login")
@@ -723,6 +877,7 @@ def logout(
             db.commit()
     response = JSONResponse({"message": "Signed out successfully"})
     response.delete_cookie("github_session")
+    response.delete_cookie("google_session")
     return response
 
 
@@ -2042,14 +2197,43 @@ def list_alumni(user: User = Depends(authenticated_user), db: Session = Depends(
     if user.role not in {"admin", "core", "alumni"}:
         raise HTTPException(403, "You do not have access to alumni records")
     rows = db.scalars(select(Alumni).order_by(Alumni.id.desc())).all()
+    visible_rows = [
+        a for a in rows
+        if not (user.role == "alumni" and a.profile_visibility != "Public to Alumni Community")
+        and not (user.role == "core" and a.profile_visibility == "Private Profile")
+    ]
+    if not visible_rows:
+        return []
+
+    alumni_ids = [a.id for a in visible_rows]
+    student_ids = [a.student_id for a in visible_rows if a.student_id is not None]
+    user_ids = [a.user_id for a in visible_rows if a.user_id is not None]
+
+    prof_by_alumni = {
+        p.alumni_id: p
+        for p in db.scalars(select(AlumniProfessionalProfile).where(AlumniProfessionalProfile.alumni_id.in_(alumni_ids))).all()
+    }
+    student_by_id = {
+        s.id: s
+        for s in db.scalars(select(Student).where(Student.id.in_(student_ids))).all()
+    } if student_ids else {}
+    badges_by_user: dict[int, list[dict[str, Any]]] = {}
+    if user_ids:
+        for badge in db.scalars(
+            select(AlumniVolunteerBadge)
+            .where(AlumniVolunteerBadge.user_id.in_(user_ids))
+            .order_by(AlumniVolunteerBadge.earned_at.asc())
+        ).all():
+            badges_by_user.setdefault(badge.user_id, []).append({
+                "id": badge.id,
+                "badge_type": badge.badge_type,
+                "earned_at": badge.earned_at,
+            })
+
     result = []
-    for alumni in rows:
-        if user.role == "alumni" and alumni.profile_visibility != "Public to Alumni Community":
-            continue
-        if user.role == "core" and alumni.profile_visibility == "Private Profile":
-            continue
-        professional = get_professional_profile(alumni, db)
-        student = db.get(Student, alumni.student_id) if alumni.student_id else None
+    for alumni in visible_rows:
+        professional = prof_by_alumni.get(alumni.id)
+        student = student_by_id.get(alumni.student_id) if alumni.student_id else None
         result.append({
             "id": alumni.id,
             "student_id": alumni.student_id,
@@ -2066,7 +2250,7 @@ def list_alumni(user: User = Depends(authenticated_user), db: Session = Depends(
             "profile_visibility": alumni.profile_visibility,
             "professional_skills": professional.professional_skills if professional else [],
             "industry": professional.industry if professional else None,
-            "volunteer_badges": volunteer_badges_for_user(alumni.user_id, db),
+            "volunteer_badges": badges_by_user.get(alumni.user_id, []) if alumni.user_id else [],
         })
     return result
 
@@ -6031,8 +6215,59 @@ app.include_router(build_admin_control_router(authenticated_user))
 app.include_router(build_system_control_router(authenticated_user))
 
 
+_MAINTENANCE_CACHE: dict[str, Any] = {"value": None, "expires_at": 0.0, "override_id": None}
+
+
+def _check_maintenance_sync(authorization: str) -> dict[str, Any] | None:
+    """Return 503 payload dict if maintenance blocks this request; cached for 3s to keep API fast."""
+    override_fn = app.dependency_overrides.get(get_db)
+    override_id = id(override_fn) if override_fn is not None else None
+    now = time.monotonic()
+    use_cache = override_fn is None
+    if use_cache and _MAINTENANCE_CACHE["value"] is not None and now < _MAINTENANCE_CACHE["expires_at"] and _MAINTENANCE_CACHE["override_id"] == override_id:
+        maint = _MAINTENANCE_CACHE["value"]
+    else:
+        db_gen = (override_fn or get_db)()
+        db = next(db_gen)
+        try:
+            maint = get_setting_value(db, "maintenance")
+            if use_cache:
+                _MAINTENANCE_CACHE["value"] = maint
+                _MAINTENANCE_CACHE["expires_at"] = now + 3.0
+                _MAINTENANCE_CACHE["override_id"] = override_id
+        except Exception:
+            return None
+        finally:
+            try:
+                next(db_gen, None)
+            except Exception:
+                db.close()
+
+    if not maint.get("enabled"):
+        return None
+    scheme, _, token = authorization.partition(" ")
+    uid = api_session_user_id(token) if scheme.lower() == "bearer" else None
+    if uid is None:
+        return {"detail": maint.get("message") or "MAATRAM is undergoing scheduled maintenance."}
+    db_gen = (override_fn or get_db)()
+    db = next(db_gen)
+    try:
+        acct = db.get(User, uid)
+        if acct and acct.active and acct.role == "admin" and maint.get("allow_admin_access", True):
+            return None
+    except Exception:
+        return None
+    finally:
+        try:
+            next(db_gen, None)
+        except Exception:
+            db.close()
+    return {"detail": maint.get("message") or "MAATRAM is undergoing scheduled maintenance."}
+
+
 @app.middleware("http")
 async def security_and_maintenance_middleware(request: Request, call_next):
+    import anyio
     path = request.url.path
     content_length = request.headers.get("content-length")
     if content_length and path.startswith("/api/"):
@@ -6055,30 +6290,15 @@ async def security_and_maintenance_middleware(request: Request, call_next):
         "/api/auth/logout",
         "/api/auth/session",
         "/api/auth/github/",
+        "/api/auth/google/",
         "/api/admin/system/",
     )
     if path.startswith("/api/") and not any(path.startswith(p) for p in allow_paths):
-        db_gen = app.dependency_overrides.get(get_db, get_db)()
-        db = next(db_gen)
-        try:
-            maint = get_setting_value(db, "maintenance")
-            if maint.get("enabled"):
-                auth = request.headers.get("authorization", "")
-                scheme, _, token = auth.partition(" ")
-                uid = api_session_user_id(token) if scheme.lower() == "bearer" else None
-                acct = db.get(User, uid) if uid else None
-                if not (acct and acct.active and acct.role == "admin" and maint.get("allow_admin_access", True)):
-                    return JSONResponse(
-                        status_code=503,
-                        content={"detail": maint.get("message") or "MAATRAM is undergoing scheduled maintenance."},
-                    )
-        except Exception:
-            pass
-        finally:
-            try:
-                next(db_gen, None)
-            except Exception:
-                db.close()
+        blocked = await anyio.to_thread.run_sync(
+            _check_maintenance_sync, request.headers.get("authorization", "")
+        )
+        if blocked is not None:
+            return JSONResponse(status_code=503, content=blocked)
 
     try:
         response = await call_next(request)
