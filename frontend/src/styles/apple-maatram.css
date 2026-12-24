@@ -2762,3 +2762,154 @@ table tbody tr:hover td {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------- 11. Remove Native Scrollbars Across All Sections & Features ---------- */
+.sidebar,
+.main-area,
+.content {
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+* {
+  scrollbar-width: none !important;
+}
+
+*::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+/* ---------- 12. Golden Borders on Every Box & Card Across All Sections & Features ---------- */
+:root {
+  --s-border: var(--m-gold-border);
+  --m-border: var(--m-gold-border);
+}
+
+:is(
+  .panel,
+  .stat-card,
+  .quick-card,
+  .info-card,
+  .table-wrap,
+  .modal,
+  .inline-compose,
+  .assign-form,
+  .subject-entry,
+  .academic-summary > div,
+  .profile-item,
+  .profile-field,
+  .student-feature,
+  .cgpa-panel,
+  .volunteer-card,
+  .volunteer-detail,
+  .volunteer-summary > div,
+  .module-line,
+  .report-grid > div,
+  .lifecycle-panel,
+  .conversion-record,
+  .notification-item,
+  .ui-card,
+  .ui-stat,
+  .ui-panel,
+  .ui-table-wrap,
+  .career-completion-panel,
+  .career-snapshot,
+  .career-links-panel,
+  .career-card,
+  .career-panel,
+  .career-overview-card,
+  .career-form,
+  .career-timeline,
+  .career-timeline-item,
+  .career-admin-card,
+  .career-admin-person,
+  .career-loading,
+  .career-missing span,
+  .alumni-feature-card,
+  .alumni-compose,
+  .alumni-empty,
+  .alumni-side,
+  .cg-panel,
+  .cg-learning-panel,
+  .cg-opportunity-card,
+  .cg-skill-item,
+  .cg-request,
+  .cg-request-card,
+  .cg-checklist,
+  .cg-check-item,
+  .cg-empty,
+  .cg-card,
+  .cg-stat,
+  .cg-management-card,
+  .community-compose,
+  .community-post,
+  .community-panel,
+  .community-side-panel,
+  .community-group,
+  .community-group-card,
+  .community-network-card,
+  .community-comment,
+  .community-card,
+  .community-management-stats > div,
+  .alumni-post,
+  .alumni-job,
+  .special-team-card,
+  .special-panel,
+  .special-impact-grid > div,
+  .special-evidence,
+  .special-history,
+  .special-review-note,
+  .special-team-comparison,
+  .special-timeline,
+  .special-certificate-preview,
+  .special-certificate-list,
+  .special-card,
+  .volunteer-block,
+  .volunteer-opportunity,
+  .volunteer-availability,
+  .volunteer-contribution-review,
+  .volunteer-editor,
+  .volunteer-member,
+  .volunteer-registration-row,
+  .volunteer-review-row,
+  .association-admin-table-wrap,
+  .association-dialog,
+  .association-success-dialog,
+  .association-infographic,
+  .association-video-shell,
+  .association-closing,
+  .association-card,
+  .association-panel,
+  .form-section,
+  .demo-note,
+  .demo-account,
+  .role-card,
+  .mentor-card,
+  .mentor-kpi,
+  .mentor-panel,
+  .mentor-table-wrap,
+  .mentor-thread,
+  .mentor-message,
+  .super-approval-card,
+  .super-card,
+  .super-panel,
+  .super-kpi,
+  .super-stat,
+  .cza-metric,
+  .cza-zone-card,
+  .cza-table-wrap,
+  .cza-college-detail,
+  .cza-detail-card,
+  .cza-report,
+  .cza-confirm-modal,
+  .detail-card,
+  .summary-card,
+  .kpi-card,
+  .zone-card,
+  .directory-card,
+  .control-card
+) {
+  border: 1.5px solid var(--m-gold-border) !important;
+}
