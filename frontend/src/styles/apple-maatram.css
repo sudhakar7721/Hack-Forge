@@ -2762,3 +2762,986 @@ table tbody tr:hover td {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------- 11. Remove Native Scrollbars Across All Sections & Features ---------- */
+.sidebar,
+.main-area,
+.content {
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+* {
+  scrollbar-width: none !important;
+}
+
+*::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+/* ---------- 12. Golden Borders on Every Box & Card Across All Sections & Features ---------- */
+:root {
+  --s-border: var(--m-gold-border);
+  --m-border: var(--m-gold-border);
+}
+
+:is(
+  .panel,
+  .stat-card,
+  .quick-card,
+  .info-card,
+  .table-wrap,
+  .modal,
+  .inline-compose,
+  .assign-form,
+  .subject-entry,
+  .academic-summary > div,
+  .profile-item,
+  .profile-field,
+  .student-feature,
+  .cgpa-panel,
+  .volunteer-card,
+  .volunteer-detail,
+  .volunteer-summary > div,
+  .module-line,
+  .report-grid > div,
+  .lifecycle-panel,
+  .conversion-record,
+  .notification-item,
+  .ui-card,
+  .ui-stat,
+  .ui-panel,
+  .ui-table-wrap,
+  .career-completion-panel,
+  .career-snapshot,
+  .career-links-panel,
+  .career-card,
+  .career-panel,
+  .career-overview-card,
+  .career-form,
+  .career-timeline,
+  .career-timeline-item,
+  .career-admin-card,
+  .career-admin-person,
+  .career-loading,
+  .career-missing span,
+  .alumni-feature-card,
+  .alumni-compose,
+  .alumni-empty,
+  .alumni-side,
+  .cg-panel,
+  .cg-learning-panel,
+  .cg-opportunity-card,
+  .cg-skill-item,
+  .cg-request,
+  .cg-request-card,
+  .cg-checklist,
+  .cg-check-item,
+  .cg-empty,
+  .cg-card,
+  .cg-stat,
+  .cg-management-card,
+  .community-compose,
+  .community-post,
+  .community-panel,
+  .community-side-panel,
+  .community-group,
+  .community-group-card,
+  .community-network-card,
+  .community-comment,
+  .community-card,
+  .community-management-stats > div,
+  .alumni-post,
+  .alumni-job,
+  .special-team-card,
+  .special-panel,
+  .special-impact-grid > div,
+  .special-evidence,
+  .special-history,
+  .special-review-note,
+  .special-team-comparison,
+  .special-timeline,
+  .special-certificate-preview,
+  .special-certificate-list,
+  .special-card,
+  .volunteer-block,
+  .volunteer-opportunity,
+  .volunteer-availability,
+  .volunteer-contribution-review,
+  .volunteer-editor,
+  .volunteer-member,
+  .volunteer-registration-row,
+  .volunteer-review-row,
+  .association-admin-table-wrap,
+  .association-dialog,
+  .association-success-dialog,
+  .association-infographic,
+  .association-video-shell,
+  .association-closing,
+  .association-card,
+  .association-panel,
+  .form-section,
+  .demo-note,
+  .demo-account,
+  .role-card,
+  .mentor-card,
+  .mentor-kpi,
+  .mentor-panel,
+  .mentor-table-wrap,
+  .mentor-thread,
+  .mentor-message,
+  .super-approval-card,
+  .super-card,
+  .super-panel,
+  .super-kpi,
+  .super-stat,
+  .cza-metric,
+  .cza-zone-card,
+  .cza-table-wrap,
+  .cza-college-detail,
+  .cza-detail-card,
+  .cza-report,
+  .cza-confirm-modal,
+  .detail-card,
+  .summary-card,
+  .kpi-card,
+  .zone-card,
+  .directory-card,
+  .control-card
+) {
+  border: 1.5px solid var(--m-gold-border) !important;
+}
+
+/* ---------- 13. Maatram 3D Hero, Interactive Cards & Motion Polish ---------- */
+.m3d-hero-shell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  background: linear-gradient(125deg, #0D3831 0%, #124F45 55%, #1A170D 100%) !important;
+  border: 1.5px solid rgb(244 210 31 / 45%) !important;
+  box-shadow: 0 20px 50px rgb(13 56 49 / 22%), inset 0 1px 0 rgb(255 255 255 / 12%);
+}
+
+.m3d-hero-copy {
+  position: relative;
+  z-index: 2;
+  max-width: 620px;
+}
+
+.m3d-hero-stage {
+  position: relative;
+  z-index: 2;
+  width: 240px;
+  height: 195px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+}
+
+.m3d-hero-stage-sm {
+  width: 170px;
+  height: 145px;
+}
+
+.m3d-super-right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
+}
+
+.m3d-hero-canvas {
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+
+.m3d-hero-canvas canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.m3d-hero-fallback {
+  position: relative;
+  width: 140px;
+  height: 140px;
+  display: grid;
+  place-items: center;
+  border-radius: 32px;
+  border: 1.5px solid rgb(244 210 31 / 45%);
+  background: radial-gradient(circle at 30% 30%, rgb(244 210 31 / 18%), rgb(23 99 87 / 35%));
+  color: var(--m-gold);
+  box-shadow: 0 14px 36px rgb(0 0 0 / 24%);
+}
+
+.m3d-fallback-ring {
+  position: absolute;
+  inset: -12px;
+  border-radius: 38px;
+  border: 1px dashed rgb(244 210 31 / 42%);
+  animation: m3d-orbit 18s linear infinite;
+}
+
+.m3d-fallback-leaf {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: #124F45;
+  border: 1px solid rgb(244 210 31 / 55%);
+  color: var(--m-gold);
+}
+
+.m3d-fallback-leaf.is-a { top: -8px; right: -8px; }
+.m3d-fallback-leaf.is-b { bottom: -8px; left: -8px; color: #7EE2C3; }
+
+@keyframes m3d-orbit {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* 3D Interactive Cards with Emerald & Gold Cursor Sheen */
+.m3d-card {
+  position: relative;
+  transform-style: preserve-3d;
+  will-change: transform;
+  transition: box-shadow 220ms var(--spring-ease), border-color 220ms var(--spring-ease);
+}
+
+.m3d-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    360px circle at var(--m3d-gx, 50%) var(--m3d-gy, 50%),
+    rgb(244 210 31 / 14%),
+    rgb(23 99 87 / 6%) 45%,
+    transparent 72%
+  );
+  transition: opacity 220ms ease;
+}
+
+.m3d-card.is-tilting::before,
+.m3d-card:hover::before {
+  opacity: 1;
+}
+
+.m3d-card:hover {
+  box-shadow: 0 12px 30px rgb(23 99 87 / 11%), 0 4px 12px rgb(181 143 0 / 14%);
+  border-color: var(--m-gold) !important;
+}
+
+.m3d-floating-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Interactive Buttons, Arrows, Inputs & Tabs */
+.primary-btn,
+.outline-btn,
+.cza-approve-button,
+.career-light-button,
+.career-edit-button {
+  transition: transform 180ms var(--spring-ease), box-shadow 180ms var(--spring-ease), background-color 180ms ease, border-color 180ms ease;
+}
+
+.primary-btn:hover:not(:disabled),
+.cza-approve-button:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 22px rgb(23 99 87 / 18%), 0 0 0 2px rgb(244 210 31 / 30%);
+}
+
+.primary-btn:active:not(:disabled),
+.outline-btn:active:not(:disabled),
+.cza-approve-button:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+.quick-card svg:last-child,
+.student-feature .feature-arrow,
+.super-approval-card svg {
+  transition: transform 200ms var(--spring-ease), color 200ms ease;
+}
+
+.quick-card:hover svg:last-child,
+.student-feature:hover .feature-arrow,
+.super-approval-card:hover svg {
+  transform: translateX(4px);
+  color: var(--m-teal);
+}
+
+@media (max-width: 900px) {
+  .m3d-hero-shell {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .m3d-hero-stage {
+    width: 100%;
+    height: 160px;
+  }
+  .m3d-super-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m3d-fallback-ring { animation: none !important; }
+  .m3d-card { transform: none !important; }
+}
+
+/* ---------- 14. Unified Maatram Theme Across Every Section & Feature ---------- */
+:is(
+  .career-hero,
+  .cg-hero,
+  .volunteer-hero,
+  .association-admin-hero,
+  .mentor-hero,
+  .alumni-hero,
+  .super-hero,
+  .welcome-banner,
+  .student-welcome
+) {
+  background: linear-gradient(125deg, #0D3831 0%, #124F45 55%, #1A170D 100%) !important;
+  border: 1.5px solid rgb(244 210 31 / 42%) !important;
+  box-shadow: 0 18px 46px rgb(13 56 49 / 20%), inset 0 1px 0 rgb(255 255 255 / 10%);
+}
+
+:is(
+  .career-eyebrow,
+  .mentor-hero-eyebrow,
+  .super-chip,
+  .banner-chip,
+  .cza-eyebrow
+) {
+  color: var(--m-teal) !important;
+}
+
+:is(
+  .career-hero,
+  .cg-hero,
+  .volunteer-hero,
+  .association-admin-hero,
+  .mentor-hero,
+  .alumni-hero,
+  .super-hero,
+  .welcome-banner,
+  .student-welcome
+) :is(.career-eyebrow, .mentor-hero-eyebrow, .super-chip, .banner-chip) {
+  background: rgb(244 210 31 / 14%) !important;
+  border: 1px solid rgb(244 210 31 / 45%) !important;
+  color: var(--m-gold) !important;
+}
+
+:is(
+  .panel,
+  .stat-card,
+  .quick-card,
+  .student-feature,
+  .cgpa-panel,
+  .career-completion-panel,
+  .career-snapshot,
+  .career-links-panel,
+  .career-form,
+  .career-admin-person,
+  .cg-panel,
+  .cg-opportunity-card,
+  .cg-skill-item,
+  .community-compose,
+  .community-post,
+  .community-side-panel,
+  .community-group-card,
+  .community-network-card,
+  .special-team-card,
+  .special-panel,
+  .volunteer-card,
+  .mentor-kpi,
+  .mentor-card,
+  .super-approval-card,
+  .cza-metric,
+  .cza-zone-card,
+  .info-card,
+  .conversion-record,
+  .notification-item,
+  .profile-item,
+  .profile-field,
+  .academic-summary > div
+) {
+  transition: transform 220ms var(--spring-ease), box-shadow 220ms var(--spring-ease), border-color 220ms ease;
+}
+
+:is(
+  .quick-card,
+  .student-feature,
+  .career-snapshot,
+  .career-links-panel,
+  .career-admin-person,
+  .cg-opportunity-card,
+  .cg-skill-item,
+  .community-post,
+  .community-group-card,
+  .community-network-card,
+  .special-team-card,
+  .volunteer-card,
+  .mentor-kpi,
+  .super-approval-card,
+  .cza-metric,
+  .cza-zone-card,
+  .info-card,
+  .conversion-record,
+  .notification-item
+):hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 28px rgb(23 99 87 / 10%), 0 4px 12px rgb(181 143 0 / 16%);
+  border-color: var(--m-gold) !important;
+}
+
+:is(
+  .mentor-tab,
+  .cg-tabs button,
+  .community-tab,
+  .special-tabs button,
+  .alumni-tab,
+  .career-section-nav button
+) {
+  transition: transform 160ms var(--spring-ease), background-color 180ms ease, color 180ms ease, border-color 180ms ease;
+}
+
+:is(
+  .mentor-tab.is-active,
+  .cg-tabs button.is-active,
+  .cg-tabs button.active,
+  .community-tab.is-active,
+  .community-tab.active,
+  .special-tabs button.is-active,
+  .special-tabs button.active,
+  .alumni-tab.is-active,
+  .alumni-tab.active,
+  .career-section-nav button.is-active,
+  .career-section-nav button.active
+) {
+  background: var(--m-teal) !important;
+  color: #FFFFFF !important;
+  border-color: var(--m-gold) !important;
+  box-shadow: 0 6px 16px rgb(23 99 87 / 22%);
+}
+
+:is(input, select, textarea):focus-visible {
+  outline: none;
+  border-color: var(--m-teal) !important;
+  box-shadow: 0 0 0 3px rgb(244 210 31 / 28%) !important;
+}
+
+/* Stack form + submitted requests vertically so requests always appear below the form */
+:is(.mentor-two-col, .cg-guidance-layout, .community-collab-layout, .alumni-jobs-layout, .special-contribution-layout) {
+  grid-template-columns: 1fr !important;
+}
+
+/* ---------- 15. Scroll Progress, Empty States, Loaders & Maatram Scrollbar ---------- */
+.m3d-scroll-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  transform-origin: 0% 50%;
+  background: linear-gradient(90deg, var(--m-teal), var(--m-gold));
+  z-index: 10000;
+  pointer-events: none;
+}
+
+.page-scrollbar-thumb {
+  background: var(--m-teal) !important;
+  border: 1px solid rgb(244 210 31 / 55%) !important;
+}
+
+.page-scrollbar:hover .page-scrollbar-thumb,
+.page-scrollbar:focus-visible .page-scrollbar-thumb {
+  background: var(--m-teal-hover) !important;
+  border-color: var(--m-gold) !important;
+}
+
+.m3d-empty-state,
+.empty,
+.m-empty {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 26px 20px;
+  border-radius: 16px;
+  border: 1.5px dashed var(--m-gold-border) !important;
+  background: linear-gradient(180deg, var(--surface-elevated), var(--surface-subtle));
+  color: var(--m-ink-secondary);
+}
+
+.m3d-empty-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: var(--m-teal-soft);
+  color: var(--m-teal);
+  border: 1px solid var(--m-teal-border);
+}
+
+.m3d-empty-state b {
+  font-size: 14.5px;
+  color: var(--m-ink);
+}
+
+.m3d-empty-state p {
+  margin: 0;
+  max-width: 420px;
+  font-size: 12.5px;
+  color: var(--m-ink-tertiary);
+}
+
+.m3d-loader,
+.cza-loading {
+  display: grid;
+  gap: 10px;
+  padding: 20px;
+  border-radius: 16px;
+  border: 1.5px solid var(--m-gold-border);
+  background: var(--surface-elevated);
+}
+
+.m3d-loader-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--m-teal);
+}
+
+.m3d-loader-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--m-gold);
+  box-shadow: 0 0 0 4px rgb(23 99 87 / 16%);
+  animation: m3d-pulse 1.4s ease-in-out infinite;
+}
+
+.m3d-loader-bars {
+  display: grid;
+  gap: 8px;
+}
+
+.m3d-skeleton-bar {
+  display: block;
+  height: 11px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--surface-muted) 25%, var(--m-gold-soft) 50%, var(--surface-muted) 75%);
+  background-size: 200% 100%;
+  animation: m3d-shimmer 1.5s linear infinite;
+}
+
+@keyframes m3d-pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.25); opacity: 0.65; }
+}
+
+@keyframes m3d-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m3d-loader-dot,
+  .m3d-skeleton-bar {
+    animation: none !important;
+  }
+}
+
+/* ---------- 16. Advanced Sidebar 3D & Glass Transformation ---------- */
+.sidebar {
+  background: linear-gradient(180deg, #12100B 0%, #16140E 65%, #0E1B17 100%) !important;
+  border-right: 1.5px solid rgb(244 210 31 / 24%) !important;
+  box-shadow: 6px 0 32px rgb(0 0 0 / 18%);
+}
+
+.sidebar .brand-logo {
+  border: 1.5px solid rgb(244 210 31 / 55%);
+  box-shadow: 0 0 18px rgb(244 210 31 / 18%), 0 0 28px rgb(23 99 87 / 22%);
+  transition: transform 220ms var(--spring-ease), box-shadow 220ms ease, border-color 220ms ease;
+}
+
+.sidebar .brand-logo:hover {
+  transform: translateY(-2px) scale(1.03);
+  border-color: var(--m-gold);
+  box-shadow: 0 0 24px rgb(244 210 31 / 34%), 0 0 34px rgb(23 99 87 / 32%);
+}
+
+.workspace {
+  background: linear-gradient(135deg, rgb(255 255 255 / 8%), rgb(23 99 87 / 20%)) !important;
+  border: 1px solid rgb(244 210 31 / 32%) !important;
+  backdrop-filter: blur(10px);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%), 0 8px 20px rgb(0 0 0 / 22%);
+  transition: transform 200ms var(--spring-ease), border-color 200ms ease, box-shadow 200ms ease;
+}
+
+.workspace:hover {
+  transform: translateY(-2px);
+  border-color: var(--m-gold) !important;
+  box-shadow: 0 10px 24px rgb(0 0 0 / 28%), 0 0 16px rgb(244 210 31 / 16%);
+}
+
+.workspace-mark {
+  background: linear-gradient(135deg, var(--m-gold), #D4B200) !important;
+  color: var(--m-ink) !important;
+  box-shadow: 0 4px 12px rgb(244 210 31 / 32%);
+  transition: transform 220ms var(--spring-ease);
+}
+
+.workspace:hover .workspace-mark {
+  transform: rotate(-4deg) scale(1.05);
+}
+
+.nav-item {
+  position: relative;
+  transition: transform 180ms var(--spring-ease), background-color 180ms ease, color 180ms ease, box-shadow 180ms ease;
+}
+
+.nav-item svg {
+  transition: transform 180ms var(--spring-ease);
+}
+
+.nav-item:hover svg {
+  transform: scale(1.08);
+}
+
+.nav-item.active {
+  background: linear-gradient(90deg, var(--m-gold), #FFE34D) !important;
+  color: #15120A !important;
+  box-shadow: 0 6px 18px rgb(244 210 31 / 32%), inset 0 1px 0 rgb(255 255 255 / 45%);
+}
+
+.privacy-card {
+  background: linear-gradient(135deg, rgb(23 99 87 / 24%), rgb(255 255 255 / 5%)) !important;
+  border: 1px solid rgb(138 192 182 / 35%) !important;
+  transition: transform 200ms var(--spring-ease), border-color 200ms ease;
+}
+
+.privacy-card:hover {
+  transform: translateY(-2px);
+  border-color: rgb(244 210 31 / 55%) !important;
+}
+
+.privacy-card svg {
+  color: #7EE2C3;
+}
+
+.signed-user {
+  border-top: 1px solid rgb(244 210 31 / 16%);
+  padding-top: 12px;
+}
+
+.signed-user .user-dot {
+  border: 1.5px solid var(--m-gold);
+  box-shadow: 0 0 12px rgb(244 210 31 / 24%);
+}
+
+.signed-user button {
+  transition: transform 180ms var(--spring-ease), color 180ms ease;
+}
+
+.signed-user button:hover {
+  transform: translateX(2px);
+}
+
+/* ---------- 17. Apple macOS-Inspired Floating Vertical 3D Dock ---------- */
+.sidebar.maatram-dock {
+  background: linear-gradient(180deg, rgb(16 16 16 / 96%) 0%, rgb(25 25 25 / 95%) 100%) !important;
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border-right: 1px solid rgb(255 214 0 / 22%) !important;
+  box-shadow: 10px 0 36px rgb(0 0 0 / 26%), inset -1px 0 0 rgb(255 255 255 / 6%);
+  perspective: 900px;
+}
+
+@media (min-width: 961px) {
+  .sidebar.maatram-dock {
+    top: 12px;
+    left: 12px;
+    bottom: 12px;
+    height: calc(100vh - 24px);
+    border-radius: 22px;
+    border: 1px solid rgb(255 214 0 / 24%) !important;
+    box-shadow: 0 20px 50px rgb(0 0 0 / 34%), inset 0 1px 0 rgb(255 255 255 / 10%);
+  }
+}
+
+.dock-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 4px 12px;
+  overflow-y: auto;
+  overflow-x: visible;
+  transform-style: preserve-3d;
+}
+
+.dock-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 13px;
+  background: transparent;
+  color: rgb(255 255 255 / 84%);
+  overflow: visible;
+  transform-style: preserve-3d;
+  transition: color 180ms ease, background-color 180ms ease;
+}
+
+.dock-item:hover {
+  background: rgb(255 255 255 / 7%) !important;
+  color: #FFFFFF !important;
+  transform: none !important;
+}
+
+.dock-item:focus-visible {
+  outline: 2px solid #FFD600;
+  outline-offset: 2px;
+}
+
+.dock-active-pill {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: 13px;
+  background: linear-gradient(95deg, #FFD600 0%, #FFE54D 100%);
+  box-shadow: 0 8px 22px rgb(255 214 0 / 34%), inset 0 1px 0 rgb(255 255 255 / 55%);
+}
+
+.dock-item.is-active,
+.dock-item.active {
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #101010 !important;
+  font-weight: 700;
+}
+
+.dock-item-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  will-change: transform;
+}
+
+.dock-icon-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: rgb(255 255 255 / 8%);
+  border: 1px solid rgb(255 255 255 / 10%);
+  flex-shrink: 0;
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.dock-item:hover .dock-icon-tile {
+  background: rgb(255 214 0 / 16%);
+  border-color: rgb(255 214 0 / 45%);
+  color: #FFE54D;
+}
+
+.dock-item.is-active .dock-icon-tile {
+  background: rgb(16 16 16 / 12%);
+  border-color: rgb(16 16 16 / 22%);
+  color: #101010;
+}
+
+.dock-item .nav-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.sidebar.maatram-dock.is-collapsed .dock-item {
+  justify-content: center;
+  padding: 9px 6px;
+}
+
+.sidebar.maatram-dock.is-collapsed .dock-item-content {
+  justify-content: center;
+}
+
+.sidebar.maatram-dock.is-collapsed .nav-text {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock-item-content,
+  .dock-icon-tile {
+    transform: none !important;
+  }
+}
+
+/* ---------- 18. Global Cinematic 3D Section Stage, Starfield & Illuminated Borders ---------- */
+.section-stage {
+  position: relative;
+  min-height: 280px;
+}
+
+.section-stage-body {
+  position: relative;
+  z-index: 1;
+  transform-style: preserve-3d;
+}
+
+.section-activation-sweep {
+  position: absolute;
+  inset: -12px 0 auto 0;
+  height: 160px;
+  pointer-events: none;
+  z-index: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgb(255 214 0 / 16%) 46%,
+    rgb(255 183 77 / 14%) 54%,
+    transparent 80%
+  );
+  border-radius: 24px;
+}
+
+.maatram-starfield {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.maatram-star {
+  position: absolute;
+  color: #FFD600;
+  opacity: 0.42;
+  filter: drop-shadow(0 0 6px rgb(255 214 0 / 45%));
+  animation: maatram-star-twinkle 4.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.maatram-particle {
+  position: absolute;
+  border-radius: 999px;
+  background: radial-gradient(circle, #FFE54D 0%, #FFB74D 65%, transparent 100%);
+  opacity: 0.36;
+  animation: maatram-particle-float 5.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes maatram-star-twinkle {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(0.85) rotate(0deg);
+  }
+  50% {
+    opacity: 0.72;
+    transform: scale(1.18) rotate(18deg);
+  }
+}
+
+@keyframes maatram-particle-float {
+  0%, 100% {
+    opacity: 0.22;
+    transform: translate3d(0, 0, 0) scale(0.9);
+  }
+  50% {
+    opacity: 0.62;
+    transform: translate3d(6px, -12px, 0) scale(1.18);
+  }
+}
+
+/* Illuminated Golden Borders & Selected Row Highlights */
+:is(
+  .panel,
+  .stat-card,
+  .quick-card,
+  .student-feature,
+  .mentor-card,
+  .mentor-kpi,
+  .cza-metric,
+  .cza-zone-card,
+  .career-completion-panel,
+  .career-snapshot,
+  .career-links-panel,
+  .cg-opportunity-card,
+  .community-post,
+  .special-team-card,
+  .volunteer-card,
+  .super-approval-card,
+  .info-card
+) {
+  box-shadow:
+    0 2px 10px rgb(16 16 16 / 4%),
+    0 0 0 1px rgb(255 214 0 / 16%);
+}
+
+:is(
+  .panel,
+  .stat-card,
+  .quick-card,
+  .student-feature,
+  .mentor-card,
+  .mentor-kpi,
+  .cza-metric,
+  .cza-zone-card,
+  .career-completion-panel,
+  .career-snapshot,
+  .career-links-panel,
+  .cg-opportunity-card,
+  .community-post,
+  .special-team-card,
+  .volunteer-card,
+  .super-approval-card,
+  .info-card
+):hover {
+  box-shadow:
+    0 14px 32px rgb(16 16 16 / 8%),
+    0 0 18px rgb(255 214 0 / 18%);
+}
+
+tbody tr {
+  transition: background-color 160ms ease, box-shadow 160ms ease;
+}
+
+tbody tr:hover {
+  background: rgb(255 248 231 / 85%) !important;
+}
+
+tbody tr.is-selected {
+  background: rgb(255 243 176 / 55%) !important;
+  box-shadow: inset 3px 0 0 #FFD600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .maatram-starfield,
+  .section-activation-sweep {
+    display: none !important;
+  }
+}
