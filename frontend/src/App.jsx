@@ -3,6 +3,7 @@ import AppContext from './context/AppContext';
 import { API, api } from './api';
 import { emptyStudent } from './constants';
 import CustomScrollbar from './components/CustomScrollbar';
+import { MaatramMotionProvider, MaatramScrollProgress } from './components/motion';
 import LoginPage from './pages/LoginPage';
 import WorkspacePage from './pages/WorkspacePage';
 
@@ -48,7 +49,7 @@ function App(){
    restoreSession();
    return ()=>{active=false};
  },[]);
- const menu= user?.role==='student'?['Dashboard','Mentorship','My Lifecycle','Smart Directory','My Details','Course Completion','Academics','Volunteering','Informations','Notifications','Feedback']:user?.role==='alumni'?['Dashboard','Mentorship','My Lifecycle','Smart Directory','Zone Dashboard','Alumni Connect','Alumni Community','Special Teams','My Alumni Profile','Alumni Onboarding','Alumni Association Membership','Student Directory','Career Profile','Alumni Association','Alumni Projects','Volunteering','Informations','Notifications','Feedback','Assign Students']:user?.role==='admin'?['Dashboard','System Control Center','Unified Lifecycle','Smart Directory','Mentorship Management','Zone Dashboard','College Zone Allocation','Students','Student Directory','Alumni','Alumni Career Profiles','Alumni Conversions','Alumni Association Management','Alumni Memberships','Alumni Volunteering','Career Growth Management','Community Moderation','Special Teams Management','Applications & Admissions','Reports','Informations','Feedback','Assign Students']:['Dashboard','Unified Lifecycle','Smart Directory','Mentorship Management','Zone Dashboard','Students','Alumni','Alumni Volunteering','Career Growth Management','Community Moderation','Special Teams Management','Volunteering','Activities','Event Log','Informations','Feedback'];
+ const menu= user?.role==='student'?['Dashboard','My Details','My Lifecycle','Academics','Volunteering','Mentorship','Smart Directory','Informations','Feedback','Notifications','Course Completion']:user?.role==='alumni'?['Dashboard','Alumni Onboarding','My Alumni Profile','Career Profile','Alumni Association Membership','Alumni Association','Alumni Connect','Student Directory','Mentorship','Assign Students','Alumni Community','Volunteering','Alumni Projects','Special Teams','Smart Directory','My Lifecycle','Zone Dashboard','Informations','Feedback','Notifications']:user?.role==='admin'?['Dashboard','Applications & Admissions','Students','Student Directory','Unified Lifecycle','Alumni Conversions','Alumni','Alumni Career Profiles','Alumni Memberships','Alumni Association Management','Mentorship Management','Career Growth Management','Alumni Volunteering','Community Moderation','Special Teams Management','Smart Directory','Zone Dashboard','College Zone Allocation','Assign Students','Informations','Feedback','Reports','System Control Center']:['Dashboard','Students','Unified Lifecycle','Smart Directory','Alumni','Mentorship Management','Career Growth Management','Alumni Volunteering','Volunteering','Community Moderation','Special Teams Management','Zone Dashboard','Informations','Feedback','Activities','Event Log'];
  async function saveStudentField(field,value){if(!myStudent)return;try{const payload={...emptyStudent,...myStudent,[field]:value};for(const k of ['age','tenth_mark','tenth_percentage','twelfth_mark','twelfth_percentage'])payload[k]=payload[k]===''||payload[k]==null?null:Number(payload[k]);await api('/students/'+myStudent.id,{method:'PUT',body:JSON.stringify(payload)});setMessage('Profile updated');await load()}catch(err){setError(err.message)}}
  async function signIn(e){e.preventDefault();setError('');setBusy(true);try{const u=await api('/auth/login',{method:'POST',body:JSON.stringify({username,password})});setPassword('');setUser(u);setPage('Dashboard');setMessage('Welcome back, '+u.display_name)}catch(e){setError(e.message)}finally{setBusy(false)}}
  async function register(e){e.preventDefault();setError('');if(registerForm.password!==registerForm.confirm_password){setError('Passwords do not match.');return}setBusy(true);try{const u=await api('/auth/register',{method:'POST',body:JSON.stringify({full_name:registerForm.full_name,username:registerForm.username,email:registerForm.email,phone:registerForm.phone,password:registerForm.password})});setUser(u);setPage('Dashboard');setShowRegister(false);setRegisterForm({full_name:'',username:'',email:'',phone:'',password:'',confirm_password:''});setMessage('Account created successfully. Welcome, '+u.display_name)}catch(e){setError(e.message)}finally{setBusy(false)}}
@@ -204,10 +205,13 @@ function App(){
   zoneStudents
  };
  return (
-  <AppContext.Provider value={appState}>
-   <CustomScrollbar/>
-   {user ? <WorkspacePage/> : <LoginPage/>}
-  </AppContext.Provider>
+  <MaatramMotionProvider>
+   <AppContext.Provider value={appState}>
+    <MaatramScrollProgress/>
+    <CustomScrollbar/>
+    {user ? <WorkspacePage/> : <LoginPage/>}
+   </AppContext.Provider>
+  </MaatramMotionProvider>
  );
 }
 

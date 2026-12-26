@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
+import { AnimatedCounter, Premium3DCard } from '../components/motion';
 import {
   Activity,
   ArrowRight,
@@ -25,6 +26,8 @@ import { statusTone } from './MentorshipShared';
 import './Mentorship.css';
 import './AdminSuper.css';
 
+const MaatramHero3D = lazy(() => import('../components/MaatramHero3D'));
+
 export function AdminSuperDashboard({ api, user, students = [], setPage, setMessage, setError }) {
   const [tab, setTab] = useState('Overview');
   const [data, setData] = useState(null);
@@ -41,6 +44,7 @@ export function AdminSuperDashboard({ api, user, students = [], setPage, setMess
   const [bulkIds, setBulkIds] = useState('');
   const [bulkStatus, setBulkStatus] = useState('Approved');
   const [bulkZone, setBulkZone] = useState('');
+  const [bulkHistory, setBulkHistory] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const isAdmin = user.role === 'admin';
@@ -116,6 +120,7 @@ export function AdminSuperDashboard({ api, user, students = [], setPage, setMess
           reason: 'Admin bulk control center operation',
         }),
       });
+      setBulkHistory(prev => [{ id: Date.now(), ids: ids.join(', '), status: bulkStatus, zone: bulkZone, at: new Date().toISOString() }, ...prev]);
       setBulkIds('');
       setMessage(`Updated ${res.updated} student record(s). Audit log saved.`);
       await loadAll();
@@ -157,18 +162,25 @@ export function AdminSuperDashboard({ api, user, students = [], setPage, setMess
 
   return (
     <div className="super-shell mentor-shell" style={{ padding: 0, background: 'transparent' }}>
-      <motion.section className="super-hero" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+      <motion.section className="super-hero m3d-hero-shell" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
         <div className="super-hero-copy">
           <span className="super-chip"><ShieldCheck size={13}/> MAATRAM COMMAND CENTER</span>
           <h2>Ultimate Platform Control</h2>
           <p>Live MySQL-backed oversight across admissions, student lifecycles, alumni conversions, zones, RMD & Core Team roles, mentorship, verified contributions, certificates, and audit trails.</p>
         </div>
-        <div className="super-hero-badge">
-          <strong>{m.pending_admin_approvals ?? 0}</strong>
-          <span>Pending Admin Approvals</span>
-          <small style={{ color: '#FFE875', fontSize: 11.5, fontWeight: 600 }}>
-            {m.pending_alumni_conversions ?? 0} conversions · {m.pending_contribution_verification ?? 0} verifications
-          </small>
+        <div className="m3d-super-right">
+          <div className="m3d-hero-stage m3d-hero-stage-sm">
+            <Suspense fallback={null}>
+              <MaatramHero3D scene={isAdmin ? 'admin' : 'core'} variant="charcoal" />
+            </Suspense>
+          </div>
+          <div className="super-hero-badge">
+            <strong><AnimatedCounter value={m.pending_admin_approvals ?? 0} /></strong>
+            <span>Pending Admin Approvals</span>
+            <small style={{ color: '#FFE875', fontSize: 11.5, fontWeight: 600 }}>
+              {m.pending_alumni_conversions ?? 0} conversions · {m.pending_contribution_verification ?? 0} verifications
+            </small>
+          </div>
         </div>
       </motion.section>
 
@@ -312,6 +324,17 @@ export function AdminSuperDashboard({ api, user, students = [], setPage, setMess
             <small className="m-muted" style={{ display: 'block', marginTop: 12 }}>
               Loaded student IDs: {students.slice(0, 20).map(s => `#${s.id} ${s.full_name}`).join(', ')}{students.length > 20 ? '…' : ''}
             </small>
+          )}
+          {bulkHistory.length > 0 && (
+            <div style={{ display: 'grid', gap: 9, marginTop: 16 }}>
+              <h4 style={{ margin: 0, fontSize: 13 }}>Submitted Bulk Updates</h4>
+              {bulkHistory.map(item => (
+                <div key={item.id} className="m-item">
+                  <div className="m-item-head"><b>IDs: {item.ids}</b><span className="m-badge ok">Applied</span></div>
+                  <small>{item.status ? `Status: ${item.status}` : 'Status unchanged'}{item.zone ? ` · Zone: ${item.zone}` : ''} · {new Date(item.at).toLocaleString()}</small>
+                </div>
+              ))}
+            </div>
           )}
         </div>
       )}

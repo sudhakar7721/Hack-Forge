@@ -238,6 +238,7 @@ export function MyLifecycleView({ api, setMessage, setError }) {
   const [lifecycle, setLifecycle] = useState(null);
   const [quality, setQuality] = useState(null);
   const [corr, setCorr] = useState({ field_name: 'skills', requested_value: '', reason: '' });
+  const [submittedCorrections, setSubmittedCorrections] = useState([]);
 
   async function load() {
     try {
@@ -257,10 +258,18 @@ export function MyLifecycleView({ api, setMessage, setError }) {
     const entity_id = isAlumni ? lifecycle.alumni_summary.id : lifecycle.student_summary?.id;
     if (!entity_id) return setError('No linked profile record found.');
     try {
-      await api('/data-corrections', {
+      const created = await api('/data-corrections', {
         method: 'POST',
         body: JSON.stringify({ entity_type, entity_id, ...corr }),
       });
+      setSubmittedCorrections(prev => [{
+        id: created?.id || Date.now(),
+        field_name: corr.field_name,
+        requested_value: corr.requested_value,
+        reason: corr.reason,
+        status: created?.status || 'Pending',
+        created_at: created?.created_at || new Date().toISOString(),
+      }, ...prev]);
       setCorr({ field_name: isAlumni ? 'current_city' : 'skills', requested_value: '', reason: '' });
       setMessage('Correction request submitted for Admin review.');
     } catch (err) { setError(err.message); }
@@ -314,6 +323,21 @@ export function MyLifecycleView({ api, setMessage, setError }) {
                 <label className="span-2">Reason<textarea required rows={3} value={corr.reason} onChange={e => setCorr({ ...corr, reason: e.target.value })}/></label>
                 <div className="span-2"><button className="m-btn primary"><Sparkles size={14}/> Submit Request</button></div>
               </form>
+              {submittedCorrections.length > 0 && (
+                <div style={{ display: 'grid', gap: 9, marginTop: 16 }}>
+                  <h4 style={{ margin: 0, fontSize: 13 }}>Submitted Correction Requests</h4>
+                  {submittedCorrections.map(item => (
+                    <div key={item.id} className="m-item">
+                      <div className="m-item-head">
+                        <b>{item.field_name.replaceAll('_', ' ')} → {item.requested_value}</b>
+                        <span className={`m-badge ${statusTone(item.status)}`}>{item.status}</span>
+                      </div>
+                      <div style={{ fontSize: 12 }}>{item.reason}</div>
+                      <small>{new Date(item.created_at).toLocaleString()}</small>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </>

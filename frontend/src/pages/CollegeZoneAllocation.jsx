@@ -13,16 +13,17 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { AnimatedCounter, Floating3DIcon, Premium3DCard } from '../components/motion';
 import './CollegeZoneAllocation.css';
 
 function Metric({ icon: Icon, label, value, note }) {
   return (
-    <article className="cza-metric">
-      <span className="cza-metric-icon"><Icon size={18} /></span>
+    <Premium3DCard as="article" className="cza-metric">
+      <span className="cza-metric-icon"><Floating3DIcon><Icon size={18} /></Floating3DIcon></span>
       <span className="cza-metric-label">{label}</span>
-      <strong>{value ?? 0}</strong>
+      <strong><AnimatedCounter value={value ?? 0} /></strong>
       <small>{note}</small>
-    </article>
+    </Premium3DCard>
   );
 }
 
@@ -195,7 +196,7 @@ export default function CollegeZoneAllocation({ api, setError, setMessage }) {
             </div>
             <div className="cza-zone-grid">
               {(preview.zones || []).map(zone => (
-                <motion.article className="cza-zone-card" key={zone.id} layout>
+                <Premium3DCard as="article" className="cza-zone-card" key={zone.id}>
                   <div className="cza-zone-topline">
                     <span className="cza-zone-code">{zone.code}</span>
                     <span className="cza-zone-members">{zone.total_members} members</span>
@@ -210,7 +211,7 @@ export default function CollegeZoneAllocation({ api, setError, setMessage }) {
                   <div className="cza-college-chips">
                     {zone.colleges.map(college => <span key={college}>{college}</span>)}
                   </div>
-                </motion.article>
+                </Premium3DCard>
               ))}
             </div>
           </section>
