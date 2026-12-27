@@ -23,6 +23,10 @@ export function GoldenStarfield() {
 
   return (
     <div className="maatram-starfield" aria-hidden="true">
+      <div className="maatram-bg-orb is-orb-gold" />
+      <div className="maatram-bg-orb is-orb-orange" />
+      <div className="maatram-bg-geo is-geo-ring" />
+      <div className="maatram-bg-geo is-geo-diamond" />
       {STARS.map((item) =>
         item.kind === 'star' ? (
           <svg
@@ -77,28 +81,25 @@ export function SectionStage({ pageKey, children }) {
               ? false
               : {
                   opacity: 0,
-                  y: 14,
-                  scale: 0.992,
-                  rotateX: 1.4,
+                  y: 10,
+                  scale: 0.985,
                 }
           }
           animate={{
             opacity: 1,
             y: 0,
             scale: 1,
-            rotateX: 0,
           }}
           exit={
             reduceMotion
               ? undefined
               : {
                   opacity: 0,
-                  y: -8,
-                  scale: 0.995,
+                  y: -6,
+                  scale: 0.99,
                 }
           }
-          transition={{ duration: 0.28, ease: MAATRAM_EASE }}
-          style={reduceMotion ? undefined : { transformPerspective: 1200 }}
+          transition={{ duration: 0.35, ease: MAATRAM_EASE }}
         >
           {!reduceMotion && (
             <motion.div

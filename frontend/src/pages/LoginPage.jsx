@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import maatramLogo from '../assets/maatram-logo-4k.png';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowRight,
@@ -114,11 +115,11 @@ export default function LoginPage() {
             rel="noopener noreferrer"
             aria-label="Maatram Foundation website"
           >
-            <img src="/maatram-logo-4k.png" alt="Maatram Foundation logo" />
+            <img src={maatramLogo} alt="Maatram Foundation logo" />
           </a>
           <div>
             <strong>
-              Maatram<span>.</span>
+              Maatram
             </strong>
             <small>STUDENT LIFECYCLE</small>
           </div>
@@ -205,10 +206,10 @@ export default function LoginPage() {
               target="_blank"
               rel="noopener noreferrer"
             >
-              <img src="/maatram-logo-4k.png" alt="Maatram Foundation logo" />
+              <img src={maatramLogo} alt="Maatram Foundation logo" />
             </a>
             <b>
-              Maatram<span>.</span>
+              Maatram
             </b>
           </div>
 

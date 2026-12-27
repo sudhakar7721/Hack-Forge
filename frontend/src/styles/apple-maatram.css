@@ -3009,33 +3009,12 @@ table tbody tr:hover td {
 /* 3D Interactive Cards with Emerald & Gold Cursor Sheen */
 .m3d-card {
   position: relative;
-  transform-style: preserve-3d;
-  will-change: transform;
-  transition: box-shadow 220ms var(--spring-ease), border-color 220ms var(--spring-ease);
-}
-
-.m3d-card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 0;
-  background: radial-gradient(
-    360px circle at var(--m3d-gx, 50%) var(--m3d-gy, 50%),
-    rgb(244 210 31 / 14%),
-    rgb(23 99 87 / 6%) 45%,
-    transparent 72%
-  );
-  transition: opacity 220ms ease;
-}
-
-.m3d-card.is-tilting::before,
-.m3d-card:hover::before {
-  opacity: 1;
+  backface-visibility: hidden;
+  transition: transform 220ms var(--spring-ease), box-shadow 220ms var(--spring-ease), border-color 220ms ease;
 }
 
 .m3d-card:hover {
+  transform: translateY(-3px);
   box-shadow: 0 12px 30px rgb(23 99 87 / 11%), 0 4px 12px rgb(181 143 0 / 14%);
   border-color: var(--m-gold) !important;
 }
@@ -3375,9 +3354,19 @@ table tbody tr:hover td {
 }
 
 .sidebar .brand-logo {
+  width: 56px;
+  height: 56px;
+  background: #000000;
   border: 1.5px solid rgb(244 210 31 / 55%);
   box-shadow: 0 0 18px rgb(244 210 31 / 18%), 0 0 28px rgb(23 99 87 / 22%);
   transition: transform 220ms var(--spring-ease), box-shadow 220ms ease, border-color 220ms ease;
+}
+
+.sidebar .brand-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
 }
 
 .sidebar .brand-logo:hover {
@@ -3563,7 +3552,8 @@ table tbody tr:hover td {
 
 .dock-item:hover .dock-icon-tile {
   background: rgb(255 214 0 / 16%);
-  border-color: rgb(255 214 0 / 45%);
+  border-color: rgb(255 214 0 / 55%);
+  box-shadow: 0 0 12px rgb(255 214 0 / 32%);
   color: #FFE54D;
 }
 
@@ -3742,6 +3732,475 @@ tbody tr.is-selected {
 @media (prefers-reduced-motion: reduce) {
   .maatram-starfield,
   .section-activation-sweep {
+    display: none !important;
+  }
+}
+
+/* ---------- 19. Centralized Pointer Spotlight, 3D Tilt & Magnetic Buttons ---------- */
+:root {
+  --maatram-gold: #F4C430;
+  --maatram-gold-light: #FFE680;
+  --maatram-gold-dark: #B8860B;
+  --maatram-orange: #FF9F43;
+  --maatram-orange-light: #FFD2A1;
+  --maatram-black: #0B0B0D;
+  --maatram-dark-surface: #151518;
+  --maatram-white: #FFFFFF;
+}
+
+.main-area {
+  background-image: radial-gradient(
+    720px circle at var(--mp-x, 50%) var(--mp-y, 20%),
+    rgb(255 214 0 / 5%),
+    transparent 62%
+  );
+}
+
+.is-pointer-active {
+  background-image: radial-gradient(
+    320px circle at var(--mx, 50%) var(--my, 50%),
+    rgb(255 214 0 / 12%),
+    transparent 70%
+  ) !important;
+  border-color: var(--maatram-gold) !important;
+}
+
+:is(.primary-btn, .cza-approve-button, .m-btn.primary):not(:disabled):hover {
+  transform: translateY(-1.5px);
+}
+
+@media (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .is-pointer-active {
+    transform: none !important;
+  }
+}
+
+/* ---------- 20. Custom Animated Graduation-Cap Mouse Cursor ---------- */
+.maatram-has-custom-cursor body,
+.maatram-has-custom-cursor a,
+.maatram-has-custom-cursor button,
+.maatram-has-custom-cursor [role="button"],
+.maatram-has-custom-cursor summary {
+  cursor: none !important;
+}
+
+.maatram-has-custom-cursor :is(input, textarea, [contenteditable="true"]) {
+  cursor: text !important;
+}
+
+.maatram-has-custom-cursor select {
+  cursor: pointer !important;
+}
+
+.maatram-cap-trail {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border-radius: 999px;
+  z-index: 10000;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle, rgb(255 214 0 / 42%) 0%, rgb(255 183 77 / 18%) 55%, transparent 75%);
+  transform: translate3d(var(--tx, -100px), var(--ty, -100px), 0);
+  transition: opacity 160ms ease;
+  will-change: transform, opacity;
+}
+
+.maatram-cap-trail.is-visible {
+  opacity: 0.85;
+}
+
+.maatram-cap-cursor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  margin: -15px 0 0 -15px;
+  width: 30px;
+  height: 30px;
+  z-index: 10001;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(var(--cx, -100px), var(--cy, -100px), 0) rotate(var(--ctilt, 0deg));
+  transition: opacity 120ms ease;
+  will-change: transform, opacity;
+}
+
+.maatram-cap-cursor.is-visible {
+  opacity: 1;
+}
+
+.maatram-cap-disc {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 32% 30%, #FFEB3B 0%, #FFD600 68%, #FFB74D 100%);
+  border: 2px solid #101010;
+  box-shadow:
+    0 4px 12px rgb(16 16 16 / 28%),
+    0 0 12px rgb(255 214 0 / 45%),
+    inset 0 1px 1px rgb(255 255 255 / 65%);
+  animation: maatram-cap-breathe 2.6s ease-in-out infinite;
+  transition: transform 150ms var(--spring-ease), box-shadow 150ms ease;
+}
+
+.maatram-cap-halo {
+  position: absolute;
+  inset: -6px;
+  border-radius: 999px;
+  border: 1.5px solid rgb(255 214 0 / 55%);
+  background: radial-gradient(circle, rgb(255 214 0 / 18%), transparent 70%);
+  transform: scale(0.85);
+  transition: transform 160ms var(--spring-ease), border-color 160ms ease;
+}
+
+.maatram-cap-svg {
+  position: relative;
+  display: block;
+  animation: maatram-cap-bob 2.8s ease-in-out infinite;
+  transition: transform 150ms var(--spring-ease);
+}
+
+.maatram-cap-cursor.is-hovering .maatram-cap-halo {
+  transform: scale(1.24);
+  border-color: #FFD600;
+}
+
+.maatram-cap-cursor.is-hovering .maatram-cap-disc {
+  transform: scale(1.12);
+  box-shadow: 0 6px 16px rgb(16 16 16 / 32%), 0 0 18px rgb(255 214 0 / 62%);
+}
+
+.maatram-cap-cursor.is-button .maatram-cap-halo {
+  animation: maatram-cap-pulse 1s ease-in-out infinite;
+}
+
+.maatram-cap-cursor.is-card .maatram-cap-svg {
+  transform: scale(1.08) rotate(-6deg);
+}
+
+.maatram-cap-cursor.is-pressed .maatram-cap-disc {
+  transform: scale(0.84);
+}
+
+.maatram-cap-cursor.is-pressed .maatram-cap-svg {
+  transform: rotate(8deg);
+}
+
+/* Click Ripple & Yellow Particle Burst */
+.maatram-click-burst {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 10000;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(var(--bx, -100px), var(--by, -100px), 0);
+}
+
+.maatram-click-burst.is-bursting {
+  opacity: 1;
+}
+
+.maatram-click-ripple {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  border-radius: 999px;
+  border: 2px solid #FFD600;
+  opacity: 0;
+}
+
+.maatram-click-burst.is-bursting .maatram-click-ripple {
+  animation: maatram-ripple-out 380ms var(--spring-ease) forwards;
+}
+
+.maatram-click-dot {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  margin: -2.5px 0 0 -2.5px;
+  border-radius: 999px;
+  background: #FFD600;
+  opacity: 0;
+}
+
+.maatram-click-burst.is-bursting .maatram-click-dot.d1 { animation: maatram-dot-1 380ms ease-out forwards; }
+.maatram-click-burst.is-bursting .maatram-click-dot.d2 { animation: maatram-dot-2 380ms ease-out forwards; }
+.maatram-click-burst.is-bursting .maatram-click-dot.d3 { animation: maatram-dot-3 380ms ease-out forwards; }
+.maatram-click-burst.is-bursting .maatram-click-dot.d4 { animation: maatram-dot-4 380ms ease-out forwards; }
+.maatram-click-burst.is-bursting .maatram-click-dot.d5 { animation: maatram-dot-5 380ms ease-out forwards; }
+
+@keyframes maatram-cap-breathe {
+  0%, 100% { box-shadow: 0 4px 12px rgb(16 16 16 / 28%), 0 0 12px rgb(255 214 0 / 42%); }
+  50% { box-shadow: 0 4px 14px rgb(16 16 16 / 30%), 0 0 18px rgb(255 214 0 / 62%); }
+}
+
+@keyframes maatram-ripple-out {
+  from { transform: scale(0.6); opacity: 0.9; }
+  to { transform: scale(2.1); opacity: 0; }
+}
+
+@keyframes maatram-dot-1 { from { transform: translate(0, 0) scale(1); opacity: 1; } to { transform: translate(0, -22px) scale(0.2); opacity: 0; } }
+@keyframes maatram-dot-2 { from { transform: translate(0, 0) scale(1); opacity: 1; } to { transform: translate(20px, -8px) scale(0.2); opacity: 0; } }
+@keyframes maatram-dot-3 { from { transform: translate(0, 0) scale(1); opacity: 1; } to { transform: translate(14px, 18px) scale(0.2); opacity: 0; } }
+@keyframes maatram-dot-4 { from { transform: translate(0, 0) scale(1); opacity: 1; } to { transform: translate(-14px, 18px) scale(0.2); opacity: 0; } }
+@keyframes maatram-dot-5 { from { transform: translate(0, 0) scale(1); opacity: 1; } to { transform: translate(-20px, -8px) scale(0.2); opacity: 0; } }
+
+@keyframes maatram-cap-bob {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-1.5px); }
+}
+
+@keyframes maatram-cap-pulse {
+  0%, 100% { transform: scale(1.18); opacity: 0.9; }
+  50% { transform: scale(1.38); opacity: 0.45; }
+}
+
+@media (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .maatram-cap-cursor,
+  .maatram-cap-trail,
+  .maatram-click-burst {
+    display: none !important;
+  }
+}
+
+/* ---------- 21. Directional Shadows, Surface Reflections & Table/Icon Feedback ---------- */
+.is-pointer-active {
+  transition: transform 220ms var(--spring-ease), border-color 220ms ease !important;
+  box-shadow:
+    var(--msx, 0px) var(--msy, 10px) 28px rgb(16 16 16 / 10%),
+    0 0 18px rgb(255 214 0 / 22%) !important;
+}
+
+/* ---------- 25. Apple Timing Tokens, Dropdowns & Accordion Transitions ---------- */
+:root {
+  --apple-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-page: 360ms;
+  --t-section: 280ms;
+  --t-card: 220ms;
+  --t-btn: 180ms;
+  --t-modal: 280ms;
+  --t-dropdown: 200ms;
+}
+
+.cmd-results {
+  animation: apple-dropdown-in var(--t-dropdown) var(--apple-ease) both;
+  transform-origin: top center;
+}
+
+.cmd-result-item {
+  transition: background-color var(--t-btn) ease, transform var(--t-btn) var(--apple-ease);
+}
+
+.cmd-result-item:hover {
+  background: var(--m-gold-tint);
+}
+
+details[open] > *:not(summary) {
+  animation: apple-dropdown-in var(--t-dropdown) var(--apple-ease) both;
+}
+
+@keyframes apple-dropdown-in {
+  from { opacity: 0; transform: translateY(-6px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.is-surface-lit {
+  background-image: radial-gradient(
+    520px circle at var(--mx, 50%) var(--my, 30%),
+    rgb(255 214 0 / 6%),
+    transparent 65%
+  );
+}
+
+:is(.stat-icon, .quick-icon, .feature-icon, .volunteer-icon, .cza-metric-icon) {
+  transition: transform 200ms var(--spring-ease), box-shadow 200ms ease, background-color 200ms ease;
+}
+
+:is(.stat-card, .quick-card, .student-feature, .volunteer-card, .cza-metric):hover
+  :is(.stat-icon, .quick-icon, .feature-icon, .volunteer-icon, .cza-metric-icon) {
+  transform: scale(1.08);
+  box-shadow: 0 4px 14px rgb(255 214 0 / 26%);
+}
+
+tbody tr td {
+  transition: color 140ms ease;
+}
+
+tbody tr:hover td:first-child {
+  box-shadow: inset 3px 0 0 var(--maatram-gold);
+}
+
+/* ---------- 22. Tiered Spatial Card Depth, Progress Panels & Timeline Cards ---------- */
+:is(.stat-card, .quick-card, .student-feature, .cza-zone-card, .cza-metric, .super-approval-card, .mentor-kpi) {
+  background: linear-gradient(165deg, rgb(255 255 255 / 98%) 0%, rgb(250 248 242 / 94%) 100%);
+  backdrop-filter: blur(8px);
+}
+
+:is(.cgpa-panel, .career-completion-panel, .career-snapshot, .career-links-panel) {
+  background: linear-gradient(160deg, rgb(255 255 255 / 96%) 0%, rgb(255 251 234 / 88%) 100%);
+  box-shadow: 0 6px 22px rgb(16 16 16 / 5%), inset 0 1px 0 rgb(255 255 255 / 90%);
+}
+
+:is(.career-timeline-item, .m-timeline-item, .m-item, .cg-skill-item) {
+  transition: transform 200ms var(--spring-ease), border-color 200ms ease, box-shadow 200ms ease;
+}
+
+:is(.career-timeline-item, .m-timeline-item, .m-item, .cg-skill-item):hover {
+  transform: translateY(-2px);
+  border-color: var(--maatram-gold) !important;
+  box-shadow: 0 10px 24px rgb(16 16 16 / 7%), inset 3px 0 0 var(--maatram-gold);
+}
+
+:is(.cgpa-track i, .m-progress i, .cg-skill-progress i) {
+  position: relative;
+  overflow: hidden;
+  transition: width 550ms var(--spring-ease);
+}
+
+:is(.m-badge, .status, .cza-proposed-zone) {
+  transition: transform 160ms var(--spring-ease), box-shadow 160ms ease;
+}
+
+:is(.stat-card, .quick-card, .m-item):hover :is(.m-badge, .status) {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px rgb(255 214 0 / 22%);
+}
+
+:is(.is-selected, .is-active-card) {
+  border-color: var(--maatram-gold) !important;
+  box-shadow: 0 12px 30px rgb(16 16 16 / 8%), 0 0 0 2px rgb(255 214 0 / 32%) !important;
+}
+
+/* ---------- 23. Advanced Forms, Buttons, Tables, Charts & Validation Polish ---------- */
+:is(form, .form-section, .inline-compose, .assign-form, .m-form, .cg-form, .career-form) :is(input, select, textarea) {
+  transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease, transform 180ms var(--spring-ease);
+}
+
+:is(form, .form-section, .inline-compose, .assign-form, .m-form, .cg-form, .career-form) :is(input, select, textarea):hover:not(:disabled) {
+  border-color: var(--maatram-gold-dark);
+}
+
+:is(form, .form-section, .inline-compose, .assign-form, .m-form, .cg-form, .career-form) :is(input, select, textarea):focus {
+  border-color: var(--maatram-gold) !important;
+  box-shadow: 0 0 0 3px rgb(255 214 0 / 26%), 0 4px 14px rgb(16 16 16 / 6%) !important;
+  background-color: #FFFFFF;
+}
+
+:is(input, select, textarea):user-invalid {
+  border-color: var(--m-vermilion) !important;
+  box-shadow: 0 0 0 3px rgb(169 43 24 / 14%) !important;
+}
+
+:is(.primary-btn, .outline-btn, .cza-approve-button, .m-btn, .cg-primary, .special-primary) {
+  position: relative;
+  overflow: hidden;
+  transition: transform 180ms var(--spring-ease), box-shadow 180ms ease, border-color 180ms ease, background-color 180ms ease;
+}
+
+:is(.primary-btn, .cza-approve-button, .m-btn.primary, .cg-primary, .special-primary)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 25%, rgb(255 255 255 / 26%) 50%, transparent 75%);
+  transform: translateX(-120%);
+  transition: transform 480ms var(--spring-ease);
+  pointer-events: none;
+}
+
+:is(.primary-btn, .cza-approve-button, .m-btn.primary, .cg-primary, .special-primary):not(:disabled):hover::after {
+  transform: translateX(120%);
+}
+
+:is(.outline-btn, .m-btn):not(:disabled):hover {
+  border-color: var(--maatram-gold) !important;
+  box-shadow: 0 6px 16px rgb(255 214 0 / 18%);
+}
+
+:is(.table-wrap, .m-table-wrap, .cza-table-wrap, .ui-table-wrap) {
+  transition: border-color 200ms ease, box-shadow 200ms ease;
+}
+
+:is(.table-wrap, .m-table-wrap, .cza-table-wrap, .ui-table-wrap):hover {
+  box-shadow: 0 10px 28px rgb(16 16 16 / 6%);
+}
+
+tbody tr td:hover {
+  color: var(--m-ink);
+}
+
+:is(.m-chart, .cgpa-panel, .report-grid, .super-bar-track, .mentor-bar-track) {
+  transition: box-shadow 200ms ease, border-color 200ms ease;
+}
+
+:is(.error-msg, .info-msg, .cza-alert) {
+  animation: maatram-fade-up 240ms var(--spring-ease) both;
+}
+
+/* ---------- 24. Layered Spatial Background, Light Orbs & Pointer Parallax ---------- */
+.maatram-bg-orb {
+  position: absolute;
+  border-radius: 999px;
+  pointer-events: none;
+  will-change: transform;
+  transition: transform 420ms var(--spring-ease);
+}
+
+.maatram-bg-orb.is-orb-gold {
+  top: -60px;
+  right: 8%;
+  width: 340px;
+  height: 340px;
+  background: radial-gradient(circle, rgb(255 214 0 / 11%) 0%, rgb(255 214 0 / 3%) 48%, transparent 72%);
+  transform: translate3d(calc((var(--mp-x, 50%) - 50%) * -0.18), calc((var(--mp-y, 50%) - 50%) * -0.14), 0);
+}
+
+.maatram-bg-orb.is-orb-orange {
+  bottom: 4%;
+  left: 4%;
+  width: 280px;
+  height: 280px;
+  background: radial-gradient(circle, rgb(255 183 77 / 10%) 0%, rgb(255 159 67 / 3%) 50%, transparent 74%);
+  transform: translate3d(calc((var(--mp-x, 50%) - 50%) * 0.14), calc((var(--mp-y, 50%) - 50%) * 0.12), 0);
+}
+
+.maatram-bg-geo {
+  position: absolute;
+  pointer-events: none;
+  border: 1px solid rgb(255 214 0 / 18%);
+  opacity: 0.55;
+  transition: transform 460ms var(--spring-ease);
+}
+
+.maatram-bg-geo.is-geo-ring {
+  top: 12%;
+  right: 12%;
+  width: 84px;
+  height: 84px;
+  border-radius: 999px;
+  transform: translate3d(calc((var(--mp-x, 50%) - 50%) * 0.1), calc((var(--mp-y, 50%) - 50%) * 0.08), 0);
+}
+
+.maatram-bg-geo.is-geo-diamond {
+  bottom: 18%;
+  right: 6%;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  border-color: rgb(255 183 77 / 22%);
+  transform: translate3d(calc((var(--mp-x, 50%) - 50%) * -0.08), calc((var(--mp-y, 50%) - 50%) * 0.08), 0) rotate(24deg);
+}
+
+@media (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .maatram-bg-orb,
+  .maatram-bg-geo {
     display: none !important;
   }
 }

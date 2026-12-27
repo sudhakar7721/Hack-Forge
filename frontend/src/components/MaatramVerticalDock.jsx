@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import maatramLogo from '../assets/maatram-logo-4k.png';
 import { motion, useMotionValue, useReducedMotion, useSpring, useTransform } from 'framer-motion';
 import {
   Activity,
@@ -205,11 +206,11 @@ export default function MaatramVerticalDock({
           rel="noreferrer"
           aria-label="Maatram Foundation website"
         >
-          <img src="/maatram-logo-4k.png" alt="Maatram Foundation logo" />
+          <img src={maatramLogo} alt="Maatram Foundation logo" />
         </a>
         <div className="dock-brand-copy">
           <strong>
-            Maatram<span>.</span>
+            Maatram
           </strong>
           <small>STUDENT LIFECYCLE</small>
         </div>

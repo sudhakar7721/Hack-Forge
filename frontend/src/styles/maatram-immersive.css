@@ -107,24 +107,13 @@ button:active, .ui-button:active, [role="button"]:active {
   transition: opacity .35s ease;
 }
 .mx-motion-card {
-  transform-style: preserve-3d;
   backface-visibility: hidden;
-  will-change: transform, opacity;
-}
-.mx-motion-card.mx-in-view {
-  animation: mx-card-enter .75s var(--mx-spring) both;
 }
 .mx-motion-card:hover {
-  rotate: 1 1 0 calc(var(--mx-rx, 0deg) + var(--mx-ry, 0deg));
-  translate: 0 -7px;
-  box-shadow: 0 28px 70px rgb(23 23 23 / 16%), 0 8px 22px rgb(255 193 7 / 13%);
+  box-shadow: 0 22px 52px rgb(23 23 23 / 14%), 0 8px 22px rgb(255 193 7 / 13%);
   border-color: rgb(255 193 7 / 55%);
 }
 .mx-motion-card:hover::before { opacity: 1; }
-@keyframes mx-card-enter {
-  from { opacity: .25; translate: 0 26px; filter: blur(5px); }
-  to { opacity: 1; translate: 0 0; filter: blur(0); }
-}
 
 /* Glass highlights and animated edge illumination */
 :is(.panel, .stat-card, .quick-card, .student-feature, .welcome-banner,
@@ -161,7 +150,6 @@ button:active, .ui-button:active, [role="button"]:active {
 :is(.primary-btn, .btn-primary, .login-submit, .ui-button, .submit-btn):hover {
   filter: saturate(1.12) brightness(1.035);
   box-shadow: 0 9px 0 #B78B00, 0 20px 38px rgb(255 159 67 / 28%);
-  translate: 0 -3px;
 }
 :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 textarea, select) {
@@ -231,12 +219,6 @@ textarea, select) {
 :is(.sidebar, .app-sidebar, .workspace-sidebar) {
   background: linear-gradient(165deg, #171717, #242424 75%, #333);
   box-shadow: 14px 0 42px rgb(0 0 0 / 9%);
-}
-:is(.sidebar a, .sidebar button, .app-sidebar a, .app-sidebar button) {
-  transition: background .25s ease, color .25s ease, transform .3s var(--mx-spring);
-}
-:is(.sidebar a, .sidebar button, .app-sidebar a, .app-sidebar button):hover {
-  transform: translateX(4px);
 }
 :is(.sidebar .active, .app-sidebar .active) {
   box-shadow: inset 3px 0 var(--mx-gold), 0 8px 22px rgb(255 193 7 / 10%);

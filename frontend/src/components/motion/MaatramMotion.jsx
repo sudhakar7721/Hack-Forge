@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion, useReducedMotion, useScroll, useSpring } from 'framer-motion';
 import { Inbox } from 'lucide-react';
+import { getMaatramEffect, MAATRAM_EASE } from './MaatramEffectPresets';
 
-export const MAATRAM_EASE = [0.22, 1, 0.36, 1];
+export { MAATRAM_EASE };
 
 export function MaatramMotionProvider({ children }) {
   return <MotionConfig reducedMotion="user">{children}</MotionConfig>;
@@ -24,15 +25,16 @@ export function MaatramScrollProgress() {
 
 export function PageTransition({ pageKey, children, className = '' }) {
   const reduceMotion = useReducedMotion();
+  const preset = getMaatramEffect('section-transitions:stage-enter', { reducedMotion: Boolean(reduceMotion) });
   return (
     <AnimatePresence mode="wait">
       <motion.div
         key={pageKey}
         className={className}
-        initial={reduceMotion ? false : { opacity: 0, y: 10, scale: 0.995 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={reduceMotion ? undefined : { opacity: 0, y: -6, scale: 0.995 }}
-        transition={{ duration: 0.24, ease: MAATRAM_EASE }}
+        initial={preset.config.initial}
+        animate={preset.config.animate}
+        exit={reduceMotion ? undefined : preset.config.exit}
+        transition={preset.config.transition}
       >
         {children}
       </motion.div>
@@ -42,16 +44,17 @@ export function PageTransition({ pageKey, children, className = '' }) {
 
 export function ScrollReveal({ children, className = '', delay = 0, y = 16 }) {
   const reduceMotion = useReducedMotion();
+  const preset = getMaatramEffect('scroll-reveal:reveal-standard', { reducedMotion: Boolean(reduceMotion) });
   if (reduceMotion) {
     return <div className={className}>{children}</div>;
   }
   return (
     <motion.div
       className={className}
-      initial={{ opacity: 0, y }}
-      whileInView={{ opacity: 1, y: 0 }}
+      initial={{ ...preset.config.initial, y }}
+      whileInView={preset.config.animate}
       viewport={{ once: true, amount: 0.12 }}
-      transition={{ duration: 0.42, delay, ease: MAATRAM_EASE }}
+      transition={{ ...preset.config.transition, delay }}
     >
       {children}
     </motion.div>
@@ -76,47 +79,14 @@ export function AnimatedSection({ children, className = '', delay = 0, as = 'sec
 
 export function Premium3DCard({ children, className = '', onClick, style, as = 'div', ...rest }) {
   const reduceMotion = useReducedMotion();
-  const cardRef = useRef(null);
-  const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 50, active: false });
   const Tag = motion[as] || motion.div;
-
-  function handleMove(event) {
-    if (reduceMotion || !cardRef.current) return;
-    const rect = cardRef.current.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const px = (event.clientX - rect.left) / rect.width;
-    const py = (event.clientY - rect.top) / rect.height;
-    setTilt({
-      rx: (0.5 - py) * 7,
-      ry: (px - 0.5) * 8,
-      gx: Math.round(px * 100),
-      gy: Math.round(py * 100),
-      active: true,
-    });
-  }
-
-  function handleLeave() {
-    setTilt((prev) => (prev.active ? { rx: 0, ry: 0, gx: 50, gy: 50, active: false } : prev));
-  }
 
   return (
     <Tag
-      ref={cardRef}
-      className={`m3d-card ${tilt.active ? 'is-tilting' : ''} ${className}`.trim()}
+      className={`m3d-card ${className}`.trim()}
       onClick={onClick}
-      onMouseMove={handleMove}
-      onMouseLeave={handleLeave}
-      whileHover={reduceMotion ? undefined : { y: -4 }}
       whileTap={reduceMotion || !onClick ? undefined : { scale: 0.985 }}
-      transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-      style={{
-        ...style,
-        transform: reduceMotion
-          ? undefined
-          : `perspective(900px) rotateX(${tilt.rx.toFixed(2)}deg) rotateY(${tilt.ry.toFixed(2)}deg)`,
-        '--m3d-gx': `${tilt.gx}%`,
-        '--m3d-gy': `${tilt.gy}%`,
-      }}
+      style={style}
       {...rest}
     >
       {children}

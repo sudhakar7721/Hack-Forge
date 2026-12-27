@@ -3,7 +3,7 @@ import AppContext from './context/AppContext';
 import { API, api } from './api';
 import { emptyStudent } from './constants';
 import CustomScrollbar from './components/CustomScrollbar';
-import { MaatramMotionProvider, MaatramScrollProgress } from './components/motion';
+import { MaatramMotionProvider, MaatramPointerEngine, MaatramScrollProgress } from './components/motion';
 import LoginPage from './pages/LoginPage';
 import WorkspacePage from './pages/WorkspacePage';
 
@@ -207,6 +207,7 @@ function App(){
  return (
   <MaatramMotionProvider>
    <AppContext.Provider value={appState}>
+    <MaatramPointerEngine/>
     <MaatramScrollProgress/>
     <CustomScrollbar/>
     {user ? <WorkspacePage/> : <LoginPage/>}
