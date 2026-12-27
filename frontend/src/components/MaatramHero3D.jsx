@@ -67,15 +67,15 @@ export default function MaatramHero3D({ scene: sceneType = 'student', variant = 
           roughness: 0.25,
         });
         const emeraldMat = new THREE.MeshStandardMaterial({
-          color: 0x176357,
-          emissive: 0x0b2d27,
+          color: 0xff9f43,
+          emissive: 0x333333,
           emissiveIntensity: 0.35,
           metalness: 0.32,
           roughness: 0.38,
         });
         const mintMat = new THREE.MeshStandardMaterial({
-          color: 0x39b98f,
-          emissive: 0x124f45,
+          color: 0xffc107,
+          emissive: 0x333333,
           emissiveIntensity: 0.4,
           metalness: 0.3,
           roughness: 0.3,
@@ -90,8 +90,8 @@ export default function MaatramHero3D({ scene: sceneType = 'student', variant = 
         const innerDisc = new THREE.Mesh(
           new THREE.CylinderGeometry(1.26, 1.32, 0.07, 48),
           new THREE.MeshStandardMaterial({
-            color: variant === 'charcoal' ? 0x1a2621 : 0x124f45,
-            emissive: 0x0b2d27,
+            color: variant === 'charcoal' ? 0x1a2621 : 0x333333,
+            emissive: 0x333333,
             emissiveIntensity: 0.45,
             metalness: 0.3,
             roughness: 0.48,
@@ -180,8 +180,8 @@ export default function MaatramHero3D({ scene: sceneType = 'student', variant = 
           const booksGroup = new THREE.Group();
           booksGroup.position.set(0, -0.58, 0);
           [
-            { w: 1.52, h: 0.2, d: 1.12, color: 0x176357, y: 0, ry: 0.14 },
-            { w: 1.34, h: 0.18, d: 1.0, color: 0x1e633c, y: 0.2, ry: -0.1 },
+            { w: 1.52, h: 0.2, d: 1.12, color: 0xff9f43, y: 0, ry: 0.14 },
+            { w: 1.34, h: 0.18, d: 1.0, color: 0xff7f27, y: 0.2, ry: -0.1 },
           ].forEach((spec) => {
             const cover = new THREE.Mesh(
               new THREE.BoxGeometry(spec.w, spec.h, spec.d),

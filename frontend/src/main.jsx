@@ -7,12 +7,15 @@ import '@fontsource/noto-sans-tamil/latin-700.css';
 import '@fontsource/noto-sans-tamil/tamil-400.css';
 import '@fontsource/noto-sans-tamil/tamil-700.css';
 import App from './App.jsx';
+import MaatramExperience from './components/MaatramExperience.jsx';
 import './styles.css';
 import './components/components.css';
 import './styles/apple-maatram.css';
+import './styles/maatram-immersive.css';
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
+    <MaatramExperience />
     <App />
   </React.StrictMode>,
 );
