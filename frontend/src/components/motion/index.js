@@ -23,3 +23,4 @@ export {
   StaggerContainer,
   StaggerItem,
 } from './MaatramMotion';
+export { GoldenStarfield, SectionStage } from './SectionStage';
